@@ -101,8 +101,12 @@ Response body: same key se `HEX(XOR(json))`, json:
 |---|---|
 | Alag APK, key nahi | pkg mapping → apna-apna URL, no clash |
 | Same APK, dono ke paas apni key | key wins → apna-apna URL, no clash |
-| Same APK, key kisi ke paas nahi | pkg ek hi user ko milega (409 conflict), dusra admin se assign karwaye |
+| Same APK, key kisi ke paas nahi + pkg shared | DENY (galat URL kabhi serve nahi hota) |
 | Galat/revoke key | `status:false`, koi hook nahi |
+
+Har user **jitne chahe loaders** bana sakta hai (loader/lib name + pkg + URL
+each). Target lib har user ka apna hota hai aur **sirf curl hook** use karta
+hai — JNI hook bina target ke bhi chalta hai.
 
 ## Verify (release .so par)
 

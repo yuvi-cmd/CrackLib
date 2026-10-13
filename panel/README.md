@@ -18,6 +18,10 @@ wrangler login
 # 1. Tables banao (database_id already wrangler.toml me hai)
 wrangler d1 execute crack --file=schema.sql
 
+# NOTE: schema dobara chalane par nayi tables (loaders, refcodes, keys) ban
+# jayengi + purane pkgs panel_url me migrate honge. Agar bahut purana test
+# data hai to D1 dashboard se tables drop karke fresh schema lagao.
+
 # 2. Secrets set karo (zaroori)
 wrangler secret put SESSION_SECRET   # koi lambi random string
 wrangler secret put ADMIN_USER       # tumhara admin username
@@ -34,9 +38,23 @@ Domain lagana ho to: Cloudflare dashboard → Workers → custom domain add karo
 | URL | Kaun |
 |---|---|
 | `domain.com/` | Landing + user login |
-| `domain.com/register?ref=CODE` | Register (code auto-fill) |
-| `domain.com/{username}/` | Us user ka personal panel |
-| `domain.com/admin` | Sirf tumhara login + full control |
+| `/login` | **Yuvi Crack Tool** login — admin id se admin panel, user id se apna dashboard |
+| `domain.com/register?ref=CODE` | Register (code auto-fill; admin ka default code bina link ke bharta hai) |
+| `domain.com/{username}/` | Us user ka personal panel (login URL auto milta hai) |
+| `domain.com/admin` | Sirf tumhara login + full control (users, loaders, referral, hits) |
+
+## Loaders (per user, jitne chahe)
+
+User panel → My Loaders → **loader/lib name + pkg + URL** add karo. Har pkg
+par us loader ka URL jayega. Same APK do users me: dono apni key use karein
+(device key file) — clash impossible. Bina-key shared pkg par server DENY
+karta hai (galat URL kabhi nahi).
+
+## Referral codes (admin)
+
+Admin → Referral: duration dropdown (1/7/30/90 din ya Unlimited) + max uses
+ke saath generate karo, ek ko **Default** set karo — wahi register page par
+auto-fill hoga. Expiry/uses khatam → code dead.
 
 ## Lib ko panel se jodna
 

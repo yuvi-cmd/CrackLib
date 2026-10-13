@@ -128,9 +128,15 @@ async function apiRegister(req, env) {
   if (exists) return json({ ok: false, error: 'username taken' }, 409);
   let referred_by = null;
   if (ref) {
-    const r = await env.DB.prepare('SELECT id FROM users WHERE ref_code=?').bind(ref).first();
-    if (!r) return json({ ok: false, error: 'invalid referral code' }, 400);
-    referred_by = r.id;
+    const ac = await env.DB.prepare('SELECT code,expires_at,max_uses,uses FROM refcodes WHERE code=?').bind(ref).first();
+    if (ac) {
+      if ((ac.expires_at && ac.expires_at < nowSec()) || (ac.max_uses && ac.uses >= ac.max_uses)) return json({ ok: false, error: 'referral code expired' }, 400);
+      await env.DB.prepare('UPDATE refcodes SET uses=uses+1 WHERE code=?').bind(ref).run();
+    } else {
+      const r = await env.DB.prepare('SELECT id FROM users WHERE ref_code=?').bind(ref).first();
+      if (!r) return json({ ok: false, error: 'invalid referral code' }, 400);
+      referred_by = r.id;
+    }
   }
   let ref_code = randRef();
   for (let i = 0; i < 5; i++) {
@@ -164,13 +170,36 @@ async function apiLogin(req, env) {
   return json({ ok: true, slug: u.username }, 200, { 'Set-Cookie': cookieHeader(req, 'sess', sess, USER_SESS_DAYS * 86400) });
 }
 
+// Unified login (/login + admin page): admin creds -> admin, user creds -> user panel
+async function apiLoginUnified(req, env) {
+  let b;
+  try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
+  const username = String(b.username || '').trim();
+  const password = String(b.password || '');
+  if (env.ADMIN_USER && username === env.ADMIN_USER) {
+    const ph = await hmacHex('admin-local', password), eph = await hmacHex('admin-local', env.ADMIN_PASS || '');
+    if (safeEq(ph, eph)) {
+      const sess = await makeSession(env, 'a', '1', ADMIN_SESS_HOURS * 3600);
+      return json({ ok: true, where: 'admin' }, 200, { 'Set-Cookie': cookieHeader(req, 'asess', sess, ADMIN_SESS_HOURS * 3600) });
+    }
+    return json({ ok: false, error: 'invalid login' }, 401);
+  }
+  const u = await env.DB.prepare('SELECT * FROM users WHERE username=?').bind(username.toLowerCase()).first();
+  if (!u) return json({ ok: false, error: 'invalid login' }, 401);
+  if (u.blocked) return json({ ok: false, error: 'account blocked' }, 403);
+  const h = await hashPassword(password, u.pass_salt);
+  if (!safeEq(h, u.pass_hash)) return json({ ok: false, error: 'invalid login' }, 401);
+  const sess = await makeSession(env, 'u', String(u.id), USER_SESS_DAYS * 86400);
+  return json({ ok: true, where: 'user', slug: u.username }, 200, { 'Set-Cookie': cookieHeader(req, 'sess', sess, USER_SESS_DAYS * 86400) });
+}
+
 /* ================= API: user ================= */
 async function apiMe(req, env) {
   const n = await needUser(req, env);
   if (n.err) return n.err;
   const u = n.user;
-  const row = await env.DB.prepare('SELECT panel_url,endpoints,target,refresh FROM user_urls WHERE user_id=?').bind(u.id).first() || {};
-  const pkgs = await env.DB.prepare('SELECT pkg FROM pkgs WHERE user_id=? ORDER BY pkg').bind(u.id).all();
+  const row = await env.DB.prepare('SELECT endpoints,target,refresh FROM user_urls WHERE user_id=?').bind(u.id).first() || {};
+  const loaders = await env.DB.prepare('SELECT id,name,pkg,url,created_at FROM loaders WHERE user_id=? ORDER BY id LIMIT 50').bind(u.id).all();
   const keys = await env.DB.prepare('SELECT k,name,created_at FROM keys WHERE user_id=? ORDER BY rowid DESC LIMIT 20').bind(u.id).all();
   const refd = await env.DB.prepare('SELECT username,created_at FROM users WHERE referred_by=? ORDER BY id DESC LIMIT 50').bind(u.id).all();
   const total = await env.DB.prepare('SELECT COUNT(*) c FROM hits WHERE user_id=?').bind(u.id).first();
@@ -180,8 +209,8 @@ async function apiMe(req, env) {
   return json({
     ok: true,
     user: { name: u.name, username: u.username, ref_code: u.ref_code, created_at: u.created_at },
-    url: row.panel_url || '', endpoints: row.endpoints || '[]', target: row.target || '', refresh: row.refresh || 300,
-    pkgs: (pkgs.results || []).map(r => r.pkg),
+    url: '', endpoints: row.endpoints || '[]', target: row.target || '', refresh: row.refresh || 300,
+    loaders: loaders.results || [],
     keys: keys.results || [],
     stats: { referred: (refd.results || []).length, hits_total: (total && total.c) || 0, hits_day: (today && today.c) || 0 },
     referred: refd.results || [], hits: hits.results || []
@@ -198,32 +227,86 @@ async function apiMyUrl(req, env) {
   if (n.err) return n.err;
   let b;
   try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
-  const url = normUrl(b.url);
   let eps = b.endpoints;
   if (typeof eps === 'string') eps = eps.split(',');
   eps = (Array.isArray(eps) ? eps : []).map(s => String(s).trim()).filter(s => s && s.length < 80).slice(0, 20);
   if (!eps.length) eps = ['/connect', '/server', '/api/verify', '/api.php', '/api/license'];
-  let pkgs = b.pkgs;
-  if (typeof pkgs === 'string') pkgs = pkgs.split(',');
-  pkgs = (Array.isArray(pkgs) ? pkgs : []).map(s => String(s).trim()).filter(s => /^[A-Za-z0-9_.]{3,120}$/.test(s)).slice(0, 20);
   const tgt = String(b.target || '').trim().slice(0, 120);
   if (tgt && !/^[A-Za-z0-9_.\/-]+$/.test(tgt)) return json({ ok: false, error: 'bad target lib name' }, 400);
-  for (const p of pkgs) {
-    const c = await env.DB.prepare('SELECT user_id FROM pkgs WHERE pkg=?').bind(p).first();
-    if (c && c.user_id !== n.user.id) return json({ ok: false, error: 'pkg claimed by another user: ' + p }, 409);
-  }
   const ts = nowSec();
-  await env.DB.prepare('INSERT INTO user_urls (user_id,panel_url,endpoints,target,refresh,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET panel_url=excluded.panel_url,endpoints=excluded.endpoints,target=excluded.target,updated_at=excluded.updated_at')
-    .bind(n.user.id, url, JSON.stringify(eps), tgt, 300, ts).run();
-  const old = await env.DB.prepare('SELECT pkg FROM pkgs WHERE user_id=?').bind(n.user.id).all();
-  const oldSet = new Set((old.results || []).map(r => r.pkg));
-  for (const p of (old.results || []).map(r => r.pkg)) {
-    if (pkgs.indexOf(p) < 0) await env.DB.prepare('DELETE FROM pkgs WHERE pkg=?').bind(p).run();
-  }
-  for (const p of pkgs) {
-    if (!oldSet.has(p)) await env.DB.prepare('INSERT OR IGNORE INTO pkgs (pkg,user_id,created_at) VALUES (?,?,?)').bind(p, n.user.id, ts).run();
+  const cur = await env.DB.prepare('SELECT panel_url FROM user_urls WHERE user_id=?').bind(n.user.id).first() || { panel_url: '' };
+  await env.DB.prepare('INSERT INTO user_urls (user_id,panel_url,endpoints,target,refresh,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET endpoints=excluded.endpoints,target=excluded.target,updated_at=excluded.updated_at')
+    .bind(n.user.id, cur.panel_url || '', JSON.stringify(eps), tgt, 300, ts).run();
+  // legacy compat: purana UI {url,pkgs} bhejta tha -> loaders me map karo
+  let pkgs = b.pkgs;
+  if (typeof pkgs === 'string') pkgs = pkgs.split(',');
+  pkgs = [...new Set((Array.isArray(pkgs) ? pkgs : []).map(s => String(s).trim()).filter(s => /^[A-Za-z0-9_.]{3,120}$/.test(s)).slice(0, 20))];
+  if (pkgs.length) {
+    const url = normUrl(b.url);
+    for (const p of pkgs) {
+      const c = await env.DB.prepare('SELECT user_id FROM loaders WHERE pkg=?').bind(p).first();
+      if (c && c.user_id !== n.user.id) return json({ ok: false, error: 'pkg claimed by another user: ' + p }, 409);
+    }
+    const mine = await env.DB.prepare('SELECT pkg FROM loaders WHERE user_id=?').bind(n.user.id).all();
+    const mineSet = new Set((mine.results || []).map(r => r.pkg));
+    for (const p of (mine.results || []).map(r => r.pkg)) {
+      if (pkgs.indexOf(p) < 0) await env.DB.prepare('DELETE FROM loaders WHERE pkg=? AND user_id=?').bind(p, n.user.id).run();
+    }
+    for (const p of pkgs) {
+      if (!mineSet.has(p)) await env.DB.prepare('INSERT INTO loaders (user_id,name,pkg,url,created_at) VALUES (?,?,?,?,?)').bind(n.user.id, p, p, url, ts).run();
+      else if (url) await env.DB.prepare('UPDATE loaders SET url=? WHERE pkg=? AND user_id=?').bind(url, p, n.user.id).run();
+    }
   }
   return json({ ok: true });
+}
+
+// Loaders: jitne chahe (loader/lib name + pkg + url each). pkg UNIQUE per-user;
+// same pkg alag users rakh sakte hain (key routing), bina-key multi-match = deny.
+function validPkg(p) { return /^[A-Za-z0-9_.]{3,120}$/.test(p); }
+async function apiMyLoaders(req, env) {
+  const n = await needUser(req, env);
+  if (n.err) return n.err;
+  let b;
+  try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
+  const ts = nowSec();
+  if (b.action === 'add') {
+    const name = String(b.name || '').trim().slice(0, 40) || 'Loader';
+    const pkg = String(b.pkg || '').trim();
+    const url = normUrl(b.url);
+    if (!validPkg(pkg)) return json({ ok: false, error: 'bad pkg' }, 400);
+    if (!url) return json({ ok: false, error: 'url required' }, 400);
+    const cnt = await env.DB.prepare('SELECT COUNT(*) c FROM loaders WHERE user_id=?').bind(n.user.id).first();
+    if (cnt && cnt.c >= 20) return json({ ok: false, error: 'max 20 loaders' }, 400);
+    // NOTE: same pkg doosre user ke paas ho sakta hai (same-APK sharing).
+    // Bina-key request par multi-match = deny (galat URL kabhi nahi).
+    try {
+      await env.DB.prepare('INSERT INTO loaders (user_id,name,pkg,url,created_at) VALUES (?,?,?,?,?)').bind(n.user.id, name, pkg, url, ts).run();
+    } catch (e) {
+      return json({ ok: false, error: 'loader already added' }, 409);
+    }
+    return json({ ok: true });
+  }
+  if (b.action === 'set') {
+    const id = parseInt(b.id, 10);
+    if (!id) return json({ ok: false, error: 'bad id' }, 400);
+    const own = await env.DB.prepare('SELECT id FROM loaders WHERE id=? AND user_id=?').bind(id, n.user.id).first();
+    if (!own) return json({ ok: false, error: 'not found' }, 404);
+    if (typeof b.name !== 'undefined') {
+      const name = String(b.name || '').trim().slice(0, 40) || 'Loader';
+      await env.DB.prepare('UPDATE loaders SET name=? WHERE id=?').bind(name, id).run();
+    }
+    if (typeof b.url !== 'undefined') {
+      await env.DB.prepare('UPDATE loaders SET url=? WHERE id=?').bind(normUrl(b.url), id).run();
+    }
+    return json({ ok: true });
+  }
+  if (b.action === 'del') {
+    const id = parseInt(b.id, 10);
+    if (!id) return json({ ok: false, error: 'bad id' }, 400);
+    await env.DB.prepare('DELETE FROM loaders WHERE id=? AND user_id=?').bind(id, n.user.id).run();
+    return json({ ok: true });
+  }
+  return json({ ok: false, error: 'bad action' }, 400);
 }
 
 async function apiMyHits(req, env) {
@@ -298,29 +381,53 @@ async function apiValidate(req, env, ctx) {
   const ip = req.headers.get('CF-Connecting-IP') || '';
   const ts = nowSec();
   // Identity: device key (per-user, same-APK clash-proof) wins over pkg mapping.
-  let uid = null;
+  // URL hamesha us user ke loader se aata hai jis pkg par request aayi.
+  let uid = null, loader = null;
   if (devkey) {
     const k = await env.DB.prepare('SELECT user_id FROM keys WHERE k=?').bind(devkey).first();
     if (!k) return deny();
     const ku = await env.DB.prepare('SELECT blocked FROM users WHERE id=?').bind(k.user_id).first();
     if (!ku || ku.blocked) return deny();
     uid = k.user_id;
-    if (pkg) await env.DB.prepare('INSERT OR IGNORE INTO pkgs (pkg,user_id,created_at) VALUES (?,?,?)').bind(pkg, uid, ts).run();
+    loader = await env.DB.prepare('SELECT id,url FROM loaders WHERE user_id=? AND pkg=?').bind(uid, pkg).first();
+    if (!loader && pkg) {
+      // Auto entry sirf tab jab pkg kisi ke paas nahi (warna delete-loop / ambiguity).
+      const anyOwner = await env.DB.prepare('SELECT id FROM loaders WHERE pkg=? LIMIT 1').bind(pkg).first();
+      if (!anyOwner) {
+        await env.DB.prepare('INSERT OR IGNORE INTO loaders (user_id,name,pkg,url,created_at) VALUES (?,?,?,?,?)').bind(uid, 'Auto', pkg, '', ts).run();
+        loader = await env.DB.prepare('SELECT id,url FROM loaders WHERE user_id=? AND pkg=?').bind(uid, pkg).first();
+      }
+    }
   } else {
-    const claim = await env.DB.prepare('SELECT user_id FROM pkgs WHERE pkg=?').bind(pkg).first();
-    uid = claim ? claim.user_id : null;
+    const found = await env.DB.prepare('SELECT id,user_id,url FROM loaders WHERE pkg=? LIMIT 2').bind(pkg).all();
+    const rows = found.results || [];
+    if (rows.length === 0) {
+      loader = null;
+    } else if (rows.length > 1) {
+      // Same pkg multiple users ke paas + key nahi: ambiguous -> DENY.
+      // Galat user ka URL serve karna clash hoga, isliye mana kar do.
+      ctx.waitUntil(env.DB.prepare('INSERT INTO hits (user_id,pkg,ip,created_at) VALUES (NULL,?,?,?)').bind(pkg, ip, ts).run().catch(() => {}));
+      return deny();
+    } else {
+      loader = rows[0];
+      const lu = await env.DB.prepare('SELECT blocked FROM users WHERE id=?').bind(loader.user_id).first();
+      if (!lu || lu.blocked) {
+        ctx.waitUntil(env.DB.prepare('INSERT INTO hits (user_id,pkg,ip,created_at) VALUES (?,?,?,?)').bind(loader.user_id, pkg, ip, ts).run().catch(() => {}));
+        return deny();
+      }
+      uid = loader.user_id;
+    }
   }
   let cfg = { status: true, url: '', endpoints: [], target: '', refresh: 300, mode: 'log' };
   if (uid) {
-    const u = await env.DB.prepare('SELECT blocked FROM users WHERE id=?').bind(uid).first();
-    const row = await env.DB.prepare('SELECT panel_url,endpoints,target,refresh FROM user_urls WHERE user_id=?').bind(uid).first();
-    if (!u || u.blocked || !row || !row.panel_url) {
+    const row = await env.DB.prepare('SELECT endpoints,target,refresh FROM user_urls WHERE user_id=?').bind(uid).first();
+    if (!row || !loader || !loader.url) {
       ctx.waitUntil(env.DB.prepare('INSERT INTO hits (user_id,pkg,ip,created_at) VALUES (?,?,?,?)').bind(uid, pkg, ip, ts).run().catch(() => {}));
       return deny();
     }
     let eps = [];
     try { eps = JSON.parse(row.endpoints || '[]'); } catch (e) { eps = []; }
-    cfg = { status: true, url: row.panel_url, endpoints: eps, target: row.target || '', refresh: row.refresh || 300, mode: 'replace' };
+    cfg = { status: true, url: loader.url, endpoints: eps, target: row.target || '', refresh: row.refresh || 300, mode: 'replace' };
   }
   ctx.waitUntil(env.DB.prepare('INSERT INTO hits (user_id,pkg,ip,created_at) VALUES (?,?,?,?)').bind(uid, pkg, ip, ts).run().catch(() => {}));
   return new Response(libEncrypt(JSON.stringify(cfg)), { headers: { 'Content-Type': 'text/plain' } });
@@ -355,7 +462,7 @@ async function apiAdminUsers(req, env) {
   if (n.err) return n.err;
   const q = '%' + (new URL(req.url).searchParams.get('q') || '').trim() + '%';
   const rows = await env.DB.prepare(
-    'SELECT u.id,u.name,u.username,u.ref_code,u.blocked,u.created_at,uu.panel_url,uu.endpoints, (SELECT GROUP_CONCAT(pkg) FROM pkgs WHERE user_id=u.id) pkgs, (SELECT COUNT(*) FROM users r WHERE r.referred_by=u.id) ref_count, (SELECT COUNT(*) FROM hits h WHERE h.user_id=u.id) hits, (SELECT COUNT(*) FROM keys WHERE user_id=u.id) keys FROM users u LEFT JOIN user_urls uu ON uu.user_id=u.id WHERE u.username LIKE ? OR u.name LIKE ? ORDER BY u.id DESC LIMIT 200'
+    'SELECT u.id,u.name,u.username,u.ref_code,u.blocked,u.created_at,uu.endpoints, (SELECT json_group_array(json_object(\'id\',id,\'name\',name,\'pkg\',pkg,\'url\',url)) FROM (SELECT id,name,pkg,url FROM loaders WHERE user_id=u.id ORDER BY id LIMIT 20)) loaders, (SELECT COUNT(*) FROM users r WHERE r.referred_by=u.id) ref_count, (SELECT COUNT(*) FROM hits h WHERE h.user_id=u.id) hits, (SELECT COUNT(*) FROM keys WHERE user_id=u.id) keys FROM users u LEFT JOIN user_urls uu ON uu.user_id=u.id WHERE u.username LIKE ? OR u.name LIKE ? ORDER BY u.id DESC LIMIT 200'
   ).bind(q, q).all();
   return json({ ok: true, users: rows.results || [] });
 }
@@ -375,26 +482,119 @@ async function apiAdminUserUpdate(req, env) {
   }
   if (typeof b.url !== 'undefined' || typeof b.endpoints !== 'undefined' || typeof b.target !== 'undefined') {
     const cur = await env.DB.prepare('SELECT panel_url,endpoints,target,refresh FROM user_urls WHERE user_id=?').bind(id).first() || { panel_url: '', endpoints: '[]', target: '', refresh: 300 };
-    const url = typeof b.url !== 'undefined' ? normUrlAdmin(b.url) : cur.panel_url;
     let eps = cur.endpoints;
     if (typeof b.endpoints !== 'undefined') {
       const arr = (Array.isArray(b.endpoints) ? b.endpoints : String(b.endpoints).split(',')).map(s => String(s).trim()).filter(s => s).slice(0, 20);
       eps = JSON.stringify(arr.length ? arr : ['/connect']);
     }
     const tgt = typeof b.target !== 'undefined' ? String(b.target || '').slice(0, 120) : cur.target;
-    await env.DB.prepare('INSERT INTO user_urls (user_id,panel_url,endpoints,target,refresh,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET panel_url=excluded.panel_url,endpoints=excluded.endpoints,target=excluded.target,updated_at=excluded.updated_at')
-      .bind(id, url, eps, tgt, 300, nowSec()).run();
-  }
-  if (Array.isArray(b.pkgs)) {
-    const pkgs = b.pkgs.map(s => String(s).trim()).filter(s => /^[A-Za-z0-9_.]{3,120}$/.test(s)).slice(0, 20);
-    const ts = nowSec();
-    await env.DB.prepare('DELETE FROM pkgs WHERE user_id=?').bind(id).run();
-    for (const p of pkgs) {
-      await env.DB.prepare('INSERT INTO pkgs (pkg,user_id,created_at) VALUES (?,?,?) ON CONFLICT(pkg) DO UPDATE SET user_id=excluded.user_id').bind(p, id, ts).run();
+    await env.DB.prepare('INSERT INTO user_urls (user_id,panel_url,endpoints,target,refresh,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET endpoints=excluded.endpoints,target=excluded.target,updated_at=excluded.updated_at')
+      .bind(id, cur.panel_url || '', eps, tgt, 300, nowSec()).run();
+    // legacy compat: purana UI {url,pkgs} bhejta tha -> loaders me map karo
+    if (typeof b.url !== 'undefined' || Array.isArray(b.pkgs)) {
+      const lurl = normUrlAdmin(b.url);
+      let pkgs = Array.isArray(b.pkgs) ? b.pkgs : [];
+      if (typeof pkgs === 'string') pkgs = pkgs.split(',');
+      pkgs = [...new Set(pkgs.map(s => String(s).trim()).filter(s => /^[A-Za-z0-9_.]{3,120}$/.test(s)).slice(0, 20))];
+      if (pkgs.length) {
+        const ts = nowSec();
+        const mine = await env.DB.prepare('SELECT pkg FROM loaders WHERE user_id=?').bind(id).all();
+        const mineSet = new Set((mine.results || []).map(r => r.pkg));
+        for (const p of (mine.results || []).map(r => r.pkg)) {
+          if (pkgs.indexOf(p) < 0) await env.DB.prepare('DELETE FROM loaders WHERE pkg=? AND user_id=?').bind(p, id).run();
+        }
+        for (const p of pkgs) {
+          if (!mineSet.has(p)) await env.DB.prepare('INSERT INTO loaders (user_id,name,pkg,url,created_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id,pkg) DO UPDATE SET name=excluded.name,url=excluded.url').bind(id, p, p, lurl, ts).run();
+          else if (lurl) await env.DB.prepare('UPDATE loaders SET url=? WHERE pkg=? AND user_id=?').bind(lurl, p, id).run();
+        }
+        await env.DB.prepare('UPDATE hits SET user_id=? WHERE pkg IN (SELECT pkg FROM loaders WHERE user_id=?) AND user_id IS NULL').bind(id, id).run();
+      } else if (lurl) {
+        await env.DB.prepare('UPDATE loaders SET url=? WHERE user_id=?').bind(lurl, id).run();
+      }
     }
-    await env.DB.prepare('UPDATE hits SET user_id=? WHERE pkg IN (SELECT pkg FROM pkgs WHERE user_id=?) AND user_id IS NULL').bind(id, id).run();
   }
   return json({ ok: true });
+}
+// Admin loader CRUD (force — pkg reassign kar sakta hai)
+async function apiAdminLoaders(req, env) {
+  const n = await needAdmin(req, env);
+  if (n.err) return n.err;
+  let b;
+  try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
+  const ts = nowSec();
+  if (b.action === 'add') {
+    const user_id = parseInt(b.user_id, 10);
+    const name = String(b.name || '').trim().slice(0, 40) || 'Loader';
+    const pkg = String(b.pkg || '').trim();
+    const url = normUrlAdmin(b.url);
+    if (!user_id || !/^[A-Za-z0-9_.]{3,120}$/.test(pkg) || !url) return json({ ok: false, error: 'bad input' }, 400);
+    const u = await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(user_id).first();
+    if (!u) return json({ ok: false, error: 'user not found' }, 404);
+    // Admin force: doosre users ki same-pkg rows hatao, is user ki lagao.
+    await env.DB.prepare('DELETE FROM loaders WHERE pkg=? AND user_id!=?').bind(pkg, user_id).run();
+    await env.DB.prepare('INSERT INTO loaders (user_id,name,pkg,url,created_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id,pkg) DO UPDATE SET name=excluded.name,url=excluded.url').bind(user_id, name, pkg, url, ts).run();
+    await env.DB.prepare('UPDATE hits SET user_id=? WHERE pkg=? AND user_id IS NULL').bind(user_id, pkg).run();
+    return json({ ok: true });
+  }
+  if (b.action === 'set') {
+    const id = parseInt(b.id, 10);
+    if (!id) return json({ ok: false, error: 'bad id' }, 400);
+    if (typeof b.name !== 'undefined') await env.DB.prepare('UPDATE loaders SET name=? WHERE id=?').bind(String(b.name || '').trim().slice(0, 40) || 'Loader', id).run();
+    if (typeof b.url !== 'undefined') await env.DB.prepare('UPDATE loaders SET url=? WHERE id=?').bind(normUrlAdmin(b.url), id).run();
+    return json({ ok: true });
+  }
+  if (b.action === 'del') {
+    const id = parseInt(b.id, 10);
+    if (!id) return json({ ok: false, error: 'bad id' }, 400);
+    await env.DB.prepare('DELETE FROM loaders WHERE id=?').bind(id).run();
+    return json({ ok: true });
+  }
+  return json({ ok: false, error: 'bad action' }, 400);
+}
+/* ================= API: admin referral codes ================= */
+async function apiAdminRefcodes(req, env) {
+  const n = await needAdmin(req, env);
+  if (n.err) return n.err;
+  const rows = await env.DB.prepare('SELECT code,owner_user_id,duration_days,expires_at,is_default,max_uses,uses,created_at FROM refcodes ORDER BY created_at DESC LIMIT 100').all();
+  return json({ ok: true, codes: rows.results || [] });
+}
+async function apiAdminRefcode(req, env) {
+  const n = await needAdmin(req, env);
+  if (n.err) return n.err;
+  let b;
+  try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
+  const ts = nowSec();
+  if (b.action === 'generate') {
+    const days = Math.max(0, Math.min(365, parseInt(b.duration_days, 10) || 0));
+    const max_uses = Math.max(0, Math.min(100000, parseInt(b.max_uses, 10) || 0));
+    let code = randRef() + randRef();
+    for (let i = 0; i < 5; i++) {
+      const c1 = await env.DB.prepare('SELECT code FROM refcodes WHERE code=?').bind(code).first();
+      const c2 = await env.DB.prepare('SELECT id FROM users WHERE ref_code=?').bind(code).first();
+      if (!c1 && !c2) break;
+      code = randRef() + randRef();
+    }
+    const exp = days ? ts + days * 86400 : 0;
+    await env.DB.prepare('INSERT INTO refcodes (code,owner_user_id,duration_days,expires_at,is_default,max_uses,uses,created_at) VALUES (?,NULL,?,?,?,?,?,?)').bind(code, days, exp, 0, max_uses, 0, ts).run();
+    return json({ ok: true, code });
+  }
+  if (b.action === 'default') {
+    const code = String(b.code || '').trim().toUpperCase();
+    const c = await env.DB.prepare('SELECT code,expires_at,max_uses,uses FROM refcodes WHERE code=?').bind(code).first();
+    if (!c) return json({ ok: false, error: 'not found' }, 404);
+    await env.DB.prepare('UPDATE refcodes SET is_default=0').run();
+    await env.DB.prepare('UPDATE refcodes SET is_default=1 WHERE code=?').bind(code).run();
+    return json({ ok: true });
+  }
+  if (b.action === 'delete') {
+    await env.DB.prepare('DELETE FROM refcodes WHERE code=?').bind(String(b.code || '').trim().toUpperCase()).run();
+    return json({ ok: true });
+  }
+  return json({ ok: false, error: 'bad action' }, 400);
+}
+async function apiRefDefault(req, env) {
+  const r = await env.DB.prepare('SELECT code FROM refcodes WHERE is_default=1 AND (expires_at=0 OR expires_at>?) AND (max_uses=0 OR uses<max_uses) ORDER BY created_at DESC LIMIT 1').bind(nowSec()).first();
+  return json({ ok: true, code: (r && r.code) || '' });
 }
 function normUrlAdmin(s) {
   s = String(s || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
@@ -427,9 +627,9 @@ async function apiAdminAssign(req, env) {
   if (!/^[A-Za-z0-9_.]{3,120}$/.test(pkg) || !user_id) return json({ ok: false, error: 'bad input' }, 400);
   const u = await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(user_id).first();
   if (!u) return json({ ok: false, error: 'user not found' }, 404);
-  await env.DB.prepare('INSERT INTO pkgs (pkg,user_id,created_at) VALUES (?,?,?) ON CONFLICT(pkg) DO UPDATE SET user_id=excluded.user_id').bind(pkg, user_id, nowSec()).run();
+  await env.DB.prepare('INSERT INTO loaders (user_id,name,pkg,url,created_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id,pkg) DO NOTHING').bind(user_id, pkg, pkg, '', nowSec()).run();
   await env.DB.prepare('UPDATE hits SET user_id=? WHERE pkg=? AND user_id IS NULL').bind(user_id, pkg).run();
-  return json({ ok: true });
+  return json({ ok: true, note: 'loader created with empty URL — user se URL set karwao' });
 }
 
 /* ================= UI ================= */
@@ -506,7 +706,7 @@ const NAV_GUEST = [{ k: 'home', t: '🏠 Home', h: '/' }, { k: 'reg', t: '📝 R
 function userNav(slug) {
   return [{ k: 'dash', t: '📊 Dashboard', h: '/' + slug + '/' }, { k: 'hits', t: '📡 Hits', h: '/' + slug + '/hits' }, { k: 'out', t: '🚪 Logout', h: '/logout' }];
 }
-const NAV_ADMIN = [{ k: 'dash', t: '📊 Overview', h: '/admin' }, { k: 'users', t: '👥 Users', h: '/admin/users' }, { k: 'uncl', t: '📦 Unclaimed PKGs', h: '/admin/unclaimed' }, { k: 'hits', t: '📡 Hits', h: '/admin/hits' }, { k: 'out', t: '🚪 Logout', h: '/admin/logout' }];
+const NAV_ADMIN = [{ k: 'dash', t: '📊 Overview', h: '/admin' }, { k: 'users', t: '👥 Users', h: '/admin/users' }, { k: 'ref', t: '🎁 Referral', h: '/admin/referral' }, { k: 'uncl', t: '📦 Unclaimed PKGs', h: '/admin/unclaimed' }, { k: 'hits', t: '📡 Hits', h: '/admin/hits' }, { k: 'out', t: '🚪 Logout', h: '/admin/logout' }];
 
 function pageLanding() {
   const c = '<div class="hero"><h1>One lib.<br><span>Every user. Every game.</span></h1>'
@@ -523,6 +723,20 @@ function pageLanding() {
   return shell('Home', NAV_GUEST, 'home', c, s, '');
 }
 
+function pageLogin() {
+  const c = '<div class="hero"><h1>Yuvi Crack Tool</h1><p class="mut">Admin & user login — ek hi page. Admin id se admin panel, user id se apna dashboard.</p></div>'
+    + '<div class="center"><div class="card"><h3>🔐 Login</h3>'
+    + '<label>Username</label><input id="g_u" autocomplete="username">'
+    + '<label>Password</label><input id="g_p" type="password" autocomplete="current-password">'
+    + '<div class="row"><button class="btn" onclick="doULogin()">Login</button></div>'
+    + '<p class="mut" style="margin-top:10px">New here? <a href="/register">Register</a></p>'
+    + '</div></div>';
+  const s = 'async function doULogin(){var u=document.getElementById("g_u").value.trim(),p=document.getElementById("g_p").value;'
+    + 'if(!u||!p){toast("fill all fields",1);return}var r=await api("/api/login-unified","POST",{username:u,password:p});'
+    + 'if(r.j&&r.j.ok){if(r.j.where==="admin"){location.href="/admin"}else{location.href="/"+r.j.slug+"/"}}else toast((r.j&&r.j.error)||"login failed",1)}';
+  return shell('Login', NAV_GUEST, 'home', c, s, '');
+}
+
 function pageRegister() {
   const c = '<div class="center"><div class="card"><h3>📝 Register</h3>'
     + '<label>Name</label><input id="r_n" placeholder="Your name">'
@@ -532,7 +746,7 @@ function pageRegister() {
     + '<div class="row"><button class="btn" onclick="doReg()">Register & open my panel</button></div>'
     + '<p class="mut" style="margin-top:10px">Already have an account? <a href="/">Login</a></p>'
     + '</div></div>';
-  const s = '(function(){var m=location.search.match(/[?&]ref=([A-Za-z0-9]+)/);if(m){document.getElementById("r_r").value=m[1].toUpperCase()}})();'
+  const s = '(async function(){var m=location.search.match(/[?&]ref=([A-Za-z0-9]+)/);var el=document.getElementById("r_r");if(m){el.value=m[1].toUpperCase()}else{try{var dr=await api("/api/ref-default");if(dr.j&&dr.j.code){el.value=dr.j.code}}catch(e){}}})();'
     + 'async function doReg(){var b={name:document.getElementById("r_n").value,password:document.getElementById("r_p").value,username:document.getElementById("r_u").value.trim().toLowerCase(),ref:document.getElementById("r_r").value.trim()};'
     + 'var r=await api("/api/register","POST",b);if(r.j&&r.j.ok){location.href="/"+r.j.slug+"/"}else toast((r.j&&r.j.error)||"register failed",1)}';
   return shell('Register', NAV_GUEST, 'reg', c, s, '');
@@ -540,29 +754,34 @@ function pageRegister() {
 
 function pageUserDash(slug) {
   const c = '<div class="grid" id="stats"></div>'
-    + '<div class="card" style="margin-top:12px"><h3>🔗 My Replace URL</h3>'
-    + '<p class="mut">Sirf domain+prefix likho (https:// mat lagao). Example: <span class="mono">vippanel.fun/fuck</span></p>'
-    + '<label>URL</label><input id="f_url" placeholder="yourdomain.com/prefix">'
-    + '<label>Packages (comma separated)</label><input id="f_pkgs" placeholder="com.game.one, com.game.two">'
+    + '<div class="card" style="margin-top:12px"><h3>🔗 My panel URL (auto login URL)</h3><input id="myurl" readonly><div class="row"><button class="btn small" onclick="copyT(\'myurl\')">Copy my login URL</button></div></div>'
+    + '<div class="card" style="margin-top:12px"><h3>🧩 My Loaders (jitne chahe)</h3><p class="mut">Har loader: lib/loader name + pkg + URL. URL me sirf domain+prefix (https:// mat lagao).</p><div id="loaders"></div>'
+    + '<label>Loader / lib name</label><input id="nl_name" placeholder="my loader 1"><label>Package</label><input id="nl_pkg" placeholder="com.game.one"><label>URL</label><input id="nl_url" placeholder="yourdomain.com/prefix">'
+    + '<div class="row"><button class="btn" onclick="addLoader()">Add loader</button></div></div>'
+    + '<div class="card" style="margin-top:12px"><h3>⚙ Settings (curl endpoints + target lib)</h3>'
     + '<label>Endpoints (comma separated)</label><input id="f_eps" placeholder="/connect, /server, /api/verify">'
     + '<label>Target lib — sirf curl hook ke liye (empty = auto-scan all)</label><input id="f_tgt" placeholder="libnative.so">'
-    + '<div class="row"><button class="btn" onclick="saveUrl()">Save</button></div></div>'
+    + '<div class="row"><button class="btn" onclick="saveSettings()">Save settings</button></div></div>'
     + '<div class="card" style="margin-top:12px"><h3>🔑 Device keys (same APK par clash-proof)</h3><p class="mut">Key ko device me is file me daalo:<br><span class="mono">/sdcard/Download/.cracklib_key</span><br>Jis device me key hogi, wahan hamesha <b>tumhara</b> URL aayega — chahe APK same ho.</p><div id="keys"></div><div class="row"><input id="newkeyname" placeholder="key name" style="flex:1;min-width:140px"><button class="btn small" onclick="mkKey()">New key</button></div></div>'
     + '<div class="card" style="margin-top:12px"><h3>🎁 My referral</h3><div id="refbox"></div></div>'
     + '<div class="card" style="margin-top:12px"><h3>📡 Recent hits</h3><div class="twrap"><table><thead><tr><th>Package</th><th>IP</th><th>Time</th></tr></thead><tbody id="hits"></tbody></table></div></div>';
   const s = 'var ME=null;function dt(t){var d=new Date(t*1000);return d.toLocaleString()}'
     + 'async function load(){var r=await api("/api/me");if(!r.j||!r.j.ok){location.href="/";return}ME=r.j;'
-    + 'document.getElementById("f_url").value=r.j.url||"";document.getElementById("f_pkgs").value=(r.j.pkgs||[]).join(", ");'
+    + 'document.getElementById("myurl").value=location.origin+"/"+r.j.user.username+"/";'
     + 'try{document.getElementById("f_eps").value=JSON.parse(r.j.endpoints||"[]").join(", ")}catch(e){}document.getElementById("f_tgt").value=r.j.target||"";'
-    + 'document.getElementById("stats").innerHTML="<div class=card><h3>Status</h3><div class=big>"+(r.j.url?"<span class=pill>ACTIVE</span>":"<span class=\'pill off\'>NO URL</span>")+"</div></div>"+"<div class=card><h3>Hits (24h)</h3><div class=big>"+r.j.stats.hits_day+"</div></div>"+"<div class=card><h3>Total hits</h3><div class=big>"+r.j.stats.hits_total+"</div></div>"+"<div class=card><h3>Referrals</h3><div class=big>"+r.j.stats.referred+"</div></div>";'
+    + 'document.getElementById("stats").innerHTML="<div class=card><h3>Loaders</h3><div class=big>"+(r.j.loaders||[]).length+"</div></div>"+"<div class=card><h3>Hits (24h)</h3><div class=big>"+r.j.stats.hits_day+"</div></div>"+"<div class=card><h3>Total hits</h3><div class=big>"+r.j.stats.hits_total+"</div></div>"+"<div class=card><h3>Referrals</h3><div class=big>"+r.j.stats.referred+"</div></div>";'
+    + 'document.getElementById("loaders").innerHTML=(r.j.loaders||[]).map(function(l){return "<div style=\'margin:8px 0;padding:10px;border:1px solid var(--brd);border-radius:12px\'><b>"+l.name+"</b><br><span class=mono>"+l.pkg+"</span><br><label>URL</label><input id=lurl_"+l.id+" value=\'"+String(l.url).replace(/\'/g,"")+"\'>'
+    + '<div class=row><button class=\'btn small\' onclick=saveLdr("+l.id+")>Save</button><button class=\'btn small danger\' onclick=delLdr("+l.id+")>Del</button></div></div>"}).join("")||"<p class=mut>no loaders yet — add one above</p>";'
     + 'var link=location.origin+"/register?ref="+r.j.user.ref_code;'
     + 'document.getElementById("refbox").innerHTML="<p class=mut>Code: <b>"+r.j.user.ref_code+"</b></p><label>Referral link</label><input id=refLink readonly value=\'"+link+"\'>"+"<div class=row><button class=\'btn small\' onclick=copyT(\\"refLink\\")>Copy link</button></div>";'
     + 'document.getElementById("hits").innerHTML=(r.j.hits||[]).map(function(h){return "<tr><td class=mono>"+h.pkg+"</td><td class=mono>"+(h.ip||"-")+"</td><td>"+dt(h.created_at)+"</td></tr>"}).join("")||"<tr><td colspan=3 class=mut>no hits yet</td></tr>";loadKeys()}'
     + 'async function loadKeys(){var r=await api("/api/my-keys");if(!r.j||!r.j.ok)return;document.getElementById("keys").innerHTML=(r.j.keys||[]).map(function(k){return "<div class=row style=\'align-items:center\'><input readonly value=\'"+k.k+"\' style=\'flex:1;min-width:120px\'><span class=mut>"+k.name+"</span><button class=\'btn small danger\' onclick=delKey(\\""+k.k+"\\")>Del</button></div>"}).join("")||"<p class=mut>no keys — pkg mapping active</p>"}'
     + 'async function mkKey(){var r=await api("/api/my-keys","POST",{name:document.getElementById("newkeyname").value});if(r.j&&r.j.ok){toast("key created — copy it now");document.getElementById("newkeyname").value="";loadKeys()}else toast((r.j&&r.j.error)||"failed",1)}'
     + 'async function delKey(k){if(!confirm("revoke this key?"))return;var r=await api("/api/my-keys","POST",{delete:k});if(r.j&&r.j.ok){loadKeys()}else toast("failed",1)}'
-    + 'async function saveUrl(){var r=await api("/api/my-url","POST",{url:document.getElementById("f_url").value,pkgs:document.getElementById("f_pkgs").value,endpoints:document.getElementById("f_eps").value,target:document.getElementById("f_tgt").value});'
-    + 'if(r.j&&r.j.ok){toast("saved");load()}else toast((r.j&&r.j.error)||"save failed",1)}load()';
+    + 'async function addLoader(){var r=await api("/api/my-loaders","POST",{action:"add",name:document.getElementById("nl_name").value,pkg:document.getElementById("nl_pkg").value,url:document.getElementById("nl_url").value});if(r.j&&r.j.ok){toast("loader added");load()}else toast((r.j&&r.j.error)||"failed",1)}'
+    + 'async function saveLdr(id){var r=await api("/api/my-loaders","POST",{action:"set",id:id,url:document.getElementById("lurl_"+id).value});if(r.j&&r.j.ok){toast("saved");load()}else toast("failed",1)}'
+    + 'async function delLdr(id){if(!confirm("delete loader?"))return;var r=await api("/api/my-loaders","POST",{action:"del",id:id});if(r.j&&r.j.ok){load()}else toast("failed",1)}'
+    + 'async function saveSettings(){var r=await api("/api/my-url","POST",{endpoints:document.getElementById("f_eps").value,target:document.getElementById("f_tgt").value});if(r.j&&r.j.ok){toast("saved");load()}else toast((r.j&&r.j.error)||"failed",1)}load()';
   return shell(slug, userNav(slug), 'dash', c, s, slug);
 }
 
@@ -574,11 +793,12 @@ function pageUserHits(slug) {
 }
 
 function pageAdminLogin() {
-  const c = '<div class="center"><div class="card"><h3>🛡 Admin login</h3>'
+  const c = '<div class="hero"><h1>Yuvi Crack Tool</h1><p class="mut">Admin login — users apni id yahan daalenge to seedha apne dashboard jayenge.</p></div>'
+    + '<div class="center"><div class="card"><h3>🛡 Login</h3>'
     + '<label>Username</label><input id="a_u"><label>Password</label><input id="a_p" type="password">'
     + '<div class="row"><button class="btn" onclick="aLogin()">Login</button></div></div></div>';
-  const s = 'async function aLogin(){var r=await api("/api/admin/login","POST",{username:document.getElementById("a_u").value,password:document.getElementById("a_p").value});'
-    + 'if(r.j&&r.j.ok){location.href="/admin"}else toast("invalid login",1)}';
+  const s = 'async function aLogin(){var r=await api("/api/login-unified","POST",{username:document.getElementById("a_u").value,password:document.getElementById("a_p").value});'
+    + 'if(r.j&&r.j.ok){if(r.j.where==="admin"){location.href="/admin"}else{location.href="/"+r.j.slug+"/"}}else toast("invalid login",1)}';
   return shell('Admin', NAV_ADMIN, 'dash', c, s, 'admin');
 }
 
@@ -586,19 +806,37 @@ function pageAdminDash() {
   const c = '<div class="grid" id="stats"></div>'
     + '<div class="card" style="margin-top:12px"><h3>👥 Users</h3>'
     + '<div class="row"><input id="q" placeholder="search username / name" style="flex:1;min-width:180px"><button class="btn small" onclick="loadUsers()">Search</button></div>'
-    + '<div class="twrap" style="margin-top:8px"><table><thead><tr><th>User</th><th>URL / PKGs</th><th>Stats</th><th>Action</th></tr></thead><tbody id="users"></tbody></table></div></div>';
+    + '<div class="twrap" style="margin-top:8px"><table><thead><tr><th>User</th><th>Loaders</th><th>Stats</th><th>Action</th></tr></thead><tbody id="users"></tbody></table></div></div>';
   const s = 'function dt(t){return new Date(t*1000).toLocaleString()}'
     + 'async function load(){var r=await api("/api/admin/stats");if(!r.j||!r.j.ok){location.href="/admin";return}'
     + 'document.getElementById("stats").innerHTML="<div class=card><h3>Users</h3><div class=big>"+r.j.users+"</div></div>"+"<div class=card><h3>Blocked</h3><div class=big>"+r.j.blocked+"</div></div>"+"<div class=card><h3>Hits 24h</h3><div class=big>"+r.j.hits_day+"</div></div>"+"<div class=card><h3>Unclaimed</h3><div class=big>"+r.j.unclaimed+"</div></div>";loadUsers()}'
+    + 'function parseL(s){try{var a=JSON.parse(s||"[]");return Array.isArray(a)?a:[]}catch(e){return[]}}'
+    + 'function ldrHtml(u){return parseL(u.loaders||"").map(function(x){return "<div style=\'margin:6px 0;padding:8px;border:1px solid var(--brd);border-radius:10px\'><b>"+x.name+"</b> <span class=mono>"+x.pkg+"</span><br><input id=alu_"+x.id+" value=\'"+String(x.url).replace(/\'/g,"")+"\' style=\'margin:6px 0\'><div class=row><button class=\'btn small\' onclick=admLdrSet("+x.id+")>Save</button><button class=\'btn small danger\' onclick=admLdrDel("+x.id+")>Del</button></div></div>"}).join("")'
+    + '"<div style=\'margin-top:6px\'><input id=aln_"+u.id+" placeholder=\'loader name\' style=\'margin-bottom:4px\'><input id=alp_"+u.id+" placeholder=\'pkg\' style=\'margin-bottom:4px\'><input id=alu2_"+u.id+" placeholder=\'url\' style=\'margin-bottom:4px\'><button class=\'btn small\' onclick=admLdrAdd("+u.id+")>Add loader</button></div>"}'
     + 'async function loadUsers(){var q=document.getElementById("q").value;var r=await api("/api/admin/users?q="+encodeURIComponent(q));if(!r.j||!r.j.ok)return;'
-    + 'document.getElementById("users").innerHTML=r.j.users.map(function(u){return "<tr><td><b>"+u.username+"</b><br><span class=mut>"+u.name+" • ref "+u.ref_code+"</span><br>"+(u.blocked?"<span class=\'pill off\'>BLOCKED</span>":"<span class=pill>OK</span>")+"</td>"+"<td><input id=url_"+u.id+" value=\'"+(u.panel_url||"").replace(/\'/g,"")+"\' placeholder=url style=\'margin-bottom:6px\'><input id=pkgs_"+u.id+" value=\'"+(u.pkgs||"")+"\' placeholder=pkgs></td>"+"<td class=mut>ref:"+u.ref_count+"<br>hits:"+u.hits+"<br>keys:"+u.keys+"</td>"+"<td><div class=row><button class=\'btn small\' onclick=saveU("+u.id+")>Save</button>"+(u.blocked?"<button class=\'btn small ok\' onclick=blk("+u.id+",0)>Unblock</button>":"<button class=\'btn small danger\' onclick=blk("+u.id+",1)>Block</button>")+"<button class=\'btn small danger\' onclick=delU("+u.id+",\'"+u.username+"\')>Del</button></div></td></tr>"}).join("")}'
-    + 'async function saveU(id){var r=await api("/api/admin/user","POST",{id:id,url:document.getElementById("url_"+id).value,pkgs:document.getElementById("pkgs_"+id).value.split(",")});if(r.j&&r.j.ok){toast("saved");loadUsers()}else toast("save failed",1)}'
+    + 'document.getElementById("users").innerHTML=r.j.users.map(function(u){return "<tr><td><b>"+u.username+"</b><br><span class=mut>"+u.name+" • ref "+u.ref_code+"</span><br>"+(u.blocked?"<span class=\'pill off\'>BLOCKED</span>":"<span class=pill>OK</span>")+"</td><td>"+ldrHtml(u)+"</td>"+"<td class=mut>ref:"+u.ref_count+"<br>hits:"+u.hits+"<br>keys:"+u.keys+"</td>"+"<td><div class=row>"+(u.blocked?"<button class=\'btn small ok\' onclick=blk("+u.id+",0)>Unblock</button>":"<button class=\'btn small danger\' onclick=blk("+u.id+",1)>Block</button>")+"<button class=\'btn small danger\' onclick=delU("+u.id+",\'"+u.username+"\')>Del</button></div></td></tr>"}).join("")}'
+    + 'async function admLdrAdd(uid){var r=await api("/api/admin/loaders","POST",{action:"add",user_id:uid,name:document.getElementById("aln_"+uid).value,pkg:document.getElementById("alp_"+uid).value,url:document.getElementById("alu2_"+uid).value});if(r.j&&r.j.ok){toast("loader added");loadUsers()}else toast((r.j&&r.j.error)||"failed",1)}'
+    + 'async function admLdrSet(id){var r=await api("/api/admin/loaders","POST",{action:"set",id:id,url:document.getElementById("alu_"+id).value});if(r.j&&r.j.ok){toast("saved");loadUsers()}else toast("failed",1)}'
+    + 'async function admLdrDel(id){if(!confirm("delete loader?"))return;var r=await api("/api/admin/loaders","POST",{action:"del",id:id});if(r.j&&r.j.ok){loadUsers()}else toast("failed",1)}'
     + 'async function blk(id,v){var r=await api("/api/admin/user","POST",{id:id,blocked:v});if(r.j&&r.j.ok){loadUsers()}else toast("failed",1)}'
     + 'async function delU(id,n){if(!confirm("delete "+n+"?"))return;var r=await api("/api/admin/user","POST",{id:id,delete:1});if(r.j&&r.j.ok){loadUsers()}else toast("failed",1)}load()';
   return shell('Admin', NAV_ADMIN, 'dash', c, s, 'admin');
 }
 
 function pageAdminUsers() { return pageAdminDash(); }
+
+function pageAdminReferral() {
+  const c = '<div class="card"><h3>🎁 Referral codes</h3><p class="mut">Duration khatam hone par code expire ho jayega. Default code register page par auto-fill hoga.</p>'
+    + '<div class="row"><select id="rc_dur" style="flex:1;min-width:120px"><option value="0">Unlimited</option><option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>'
+    + '<input id="rc_uses" placeholder="max uses (0=∞)" style="max-width:130px"><button class="btn small" onclick="mkRef()">Generate</button></div>'
+    + '<div class="twrap" style="margin-top:8px"><table><thead><tr><th>Code</th><th>Duration</th><th>Uses</th><th>Default</th><th>Action</th></tr></thead><tbody id="refs"></tbody></table></div></div>';
+  const s = 'async function load(){var r=await api("/api/admin/refcodes");if(!r.j||!r.j.ok){location.href="/admin";return}'
+    + 'document.getElementById("refs").innerHTML=(r.j.codes||[]).map(function(x){var exp=x.expires_at?new Date(x.expires_at*1000).toLocaleDateString():"∞";return "<tr><td class=mono><b>"+x.code+"</b></td><td>"+(x.duration_days?x.duration_days+"d":"∞")+"<br><span class=mut>exp "+exp+"</span></td><td>"+x.uses+(x.max_uses?"/"+x.max_uses:"")+"</td><td>"+(x.is_default?"<span class=pill>DEFAULT</span>":"")+"</td><td><div class=row>"+(x.is_default?"":"<button class=\'btn small\' onclick=setDef(\\""+x.code+"\\")>Default</button>")+"<button class=\'btn small danger\' onclick=delRef(\\""+x.code+"\\")>Del</button></div></td></tr>"}).join("")||"<tr><td colspan=5 class=mut>none — generate one</td></tr>"}'
+    + 'async function mkRef(){var r=await api("/api/admin/refcode","POST",{action:"generate",duration_days:document.getElementById("rc_dur").value,max_uses:document.getElementById("rc_uses").value});if(r.j&&r.j.ok){toast("code: "+r.j.code);load()}else toast("failed",1)}'
+    + 'async function setDef(c){var r=await api("/api/admin/refcode","POST",{action:"default",code:c});if(r.j&&r.j.ok){load()}else toast("failed",1)}'
+    + 'async function delRef(c){if(!confirm("delete "+c+"?"))return;var r=await api("/api/admin/refcode","POST",{action:"delete",code:c});if(r.j&&r.j.ok){load()}else toast("failed",1)}load()';
+  return shell('Admin', NAV_ADMIN, 'ref', c, s, 'admin');
+}
 
 function pageAdminUnclaimed() {
   const c = '<div class="card"><h3>📦 Unclaimed PKGs</h3><p class="mut">Ye packages lib ne bheje par kisi user se jude nahi. User id daal ke assign karo.</p>'
@@ -631,9 +869,12 @@ export default {
     if (path === '/api/validate' && m === 'POST') return apiValidate(req, env, ctx);
     if (path === '/api/register' && m === 'POST') return apiRegister(req, env);
     if (path === '/api/login' && m === 'POST') return apiLogin(req, env);
+    if (path === '/api/login-unified' && m === 'POST') return apiLoginUnified(req, env);
+    if (path === '/api/ref-default') return apiRefDefault(req, env);
     if (path === '/logout') return new Response('', { status: 302, headers: { Location: '/', 'Set-Cookie': cookieHeader(req, 'sess', null, 0) } });
     if (path === '/api/me') return apiMe(req, env);
     if (path === '/api/my-url' && m === 'POST') return apiMyUrl(req, env);
+    if (path === '/api/my-loaders' && m === 'POST') return apiMyLoaders(req, env);
     if (path === '/api/my-keys') return apiMyKeys(req, env);
     if (path === '/api/my-hits') return apiMyHits(req, env);
     if (path === '/api/admin/login' && m === 'POST') return apiAdminLogin(req, env);
@@ -641,6 +882,9 @@ export default {
     if (path === '/api/admin/stats') return apiAdminStats(req, env);
     if (path === '/api/admin/users') return apiAdminUsers(req, env);
     if (path === '/api/admin/user' && m === 'POST') return apiAdminUserUpdate(req, env);
+    if (path === '/api/admin/loaders' && m === 'POST') return apiAdminLoaders(req, env);
+    if (path === '/api/admin/refcodes') return apiAdminRefcodes(req, env);
+    if (path === '/api/admin/refcode' && m === 'POST') return apiAdminRefcode(req, env);
     if (path === '/api/admin/hits') return apiAdminHits(req, env);
     if (path === '/api/admin/unclaimed') return apiAdminUnclaimed(req, env);
     if (path === '/api/admin/assign' && m === 'POST') return apiAdminAssign(req, env);
@@ -657,6 +901,16 @@ export default {
       return htmlResp(pageLanding());
     }
     if (path === '/register' || path === '/register/') return htmlResp(pageRegister());
+    if (path === '/login' || path === '/login/') {
+      const a = await checkSession(env, 'a', getCookies(req).asess);
+      if (a === '1') return new Response('', { status: 302, headers: { Location: '/admin' } });
+      const uid = await checkSession(env, 'u', getCookies(req).sess);
+      if (uid) {
+        const u = await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(uid).first();
+        if (u) return new Response('', { status: 302, headers: { Location: '/' + u.username + '/' } });
+      }
+      return htmlResp(pageLogin());
+    }
     if (path === '/admin' || path === '/admin/') {
       const a = await checkSession(env, 'a', getCookies(req).asess);
       if (a !== '1') return htmlResp(pageAdminLogin());
@@ -676,6 +930,11 @@ export default {
       const a = await checkSession(env, 'a', getCookies(req).asess);
       if (a !== '1') return new Response('', { status: 302, headers: { Location: '/admin' } });
       return htmlResp(pageAdminHits());
+    }
+    if (path === '/admin/referral' || path === '/admin/referral/') {
+      const a = await checkSession(env, 'a', getCookies(req).asess);
+      if (a !== '1') return new Response('', { status: 302, headers: { Location: '/admin' } });
+      return htmlResp(pageAdminReferral());
     }
     const sm = path.match(/^\/([a-z0-9_]{3,20})(\/(hits)?\/?)?$/);
     if (sm) {
