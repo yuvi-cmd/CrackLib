@@ -684,49 +684,49 @@ async function apiAdminAssign(req, env) {
 /* ================= UI ================= */
 const CSS = `
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--bg1:#070b18;--bg2:#101736;--acc:#7c5cff;--acc2:#00e0c6;--txt:#eef1ff;--mut:#9aa3c7;--glass:rgba(255,255,255,.06);--brd:rgba(255,255,255,.13);--danger:#ff5d7a;--ok:#2fe08c}
-body{font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:var(--txt);background:radial-gradient(1200px 600px at 80% -10%,#2a1e63 0%,transparent 60%),radial-gradient(900px 500px at -10% 20%,#063b3f 0%,transparent 55%),linear-gradient(180deg,var(--bg1),var(--bg2));min-height:100vh}
-a{color:var(--acc2);text-decoration:none}
-header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;padding:12px 16px;background:rgba(10,14,30,.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--brd)}
+:root{--bg1:#eaf2ff;--bg2:#ffffff;--acc:#2563eb;--acc2:#0284c7;--accD:#1e40af;--txt:#0f1f3d;--mut:#5b6b8c;--glass:rgba(255,255,255,.68);--brd:rgba(37,99,235,.16);--danger:#e11d48;--ok:#059669}
+body{font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:var(--txt);background:radial-gradient(1100px 550px at 85% -10%,#bfdbfe 0%,transparent 60%),radial-gradient(850px 480px at -10% 15%,#bae6fd 0%,transparent 55%),linear-gradient(180deg,var(--bg1),var(--bg2));min-height:100vh}
+a{color:var(--acc);text-decoration:none}
+header{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;padding:12px 16px;background:rgba(255,255,255,.78);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--brd)}
 .logo{font-weight:800;font-size:18px;letter-spacing:.5px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
-.burger{background:var(--glass);border:1px solid var(--brd);color:var(--txt);font-size:18px;border-radius:12px;padding:8px 12px;cursor:pointer}
+.burger{background:#fff;border:1px solid var(--brd);color:var(--txt);font-size:18px;border-radius:12px;padding:8px 12px;cursor:pointer;box-shadow:0 4px 14px rgba(37,99,235,.15)}
 .hsp{flex:1}
-.chip{font-size:12px;color:var(--mut);background:var(--glass);border:1px solid var(--brd);padding:6px 10px;border-radius:999px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.btn{border:0;cursor:pointer;color:#fff;font-weight:700;border-radius:14px;padding:12px 16px;background:linear-gradient(135deg,var(--acc),#4a2bd8);box-shadow:0 8px 24px rgba(124,92,255,.35);font-size:15px;width:100%}
-.btn.ghost{background:var(--glass);border:1px solid var(--brd);box-shadow:none}
+.chip{font-size:12px;color:var(--mut);background:#fff;border:1px solid var(--brd);padding:6px 10px;border-radius:999px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:0;cursor:pointer;color:#fff;font-weight:700;border-radius:14px;padding:12px 16px;background:linear-gradient(135deg,var(--acc),var(--accD));box-shadow:0 8px 24px rgba(37,99,235,.35);font-size:15px;width:100%}
+.btn.ghost{background:#fff;border:1px solid var(--brd);box-shadow:none;color:var(--acc)}
 .btn.small{width:auto;padding:8px 12px;font-size:13px;border-radius:10px}
-.btn.danger{background:linear-gradient(135deg,#ff5d7a,#c2254d);box-shadow:0 8px 24px rgba(255,93,122,.3)}
-.btn.ok{background:linear-gradient(135deg,#12b76a,#0a7a47);box-shadow:none}
+.btn.danger{background:linear-gradient(135deg,#f43f5e,#be123c);box-shadow:0 8px 24px rgba(244,63,94,.3);color:#fff}
+.btn.ok{background:linear-gradient(135deg,#10b981,#047857);box-shadow:none;color:#fff}
 #ov{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:.25s;z-index:60}
 #ov.on{opacity:1;pointer-events:auto}
-aside{position:fixed;top:0;left:0;bottom:0;width:262px;z-index:70;padding:18px 14px;background:rgba(13,18,38,.92);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border-right:1px solid var(--brd);transform:translateX(-105%);transition:.28s;overflow-y:auto}
+aside{position:fixed;top:0;left:0;bottom:0;width:262px;z-index:70;padding:18px 14px;background:rgba(255,255,255,.94);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border-right:1px solid var(--brd);transform:translateX(-105%);transition:.28s;overflow-y:auto;box-shadow:8px 0 30px rgba(37,99,235,.12)}
 aside.open{transform:none}
 aside .logo{font-size:20px;margin:4px 8px 16px}
 aside a.nl{display:flex;align-items:center;gap:10px;padding:12px;border-radius:14px;color:var(--txt);font-weight:600;font-size:15px;margin-bottom:4px}
-aside a.nl.on,aside a.nl:active{background:linear-gradient(135deg,rgba(124,92,255,.35),rgba(0,224,198,.18));border:1px solid var(--brd)}
+aside a.nl.on,aside a.nl:active{background:linear-gradient(135deg,rgba(37,99,235,.16),rgba(2,132,199,.12));border:1px solid var(--brd)}
 main{padding:16px;max-width:1060px;margin:0 auto;padding-bottom:60px}
 .grid{display:grid;gap:12px;grid-template-columns:1fr 1fr}
-.card{background:var(--glass);border:1px solid var(--brd);border-radius:20px;padding:16px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.card{background:var(--glass);border:1px solid var(--brd);border-radius:20px;padding:16px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 12px 40px rgba(37,99,235,.14)}
 .card h3{font-size:14px;color:var(--mut);font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:.6px}
 .big{font-size:24px;font-weight:800}
 .mut{color:var(--mut);font-size:13px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 label{display:block;font-size:13px;color:var(--mut);margin:12px 0 6px;font-weight:600}
-input,textarea,select{width:100%;background:rgba(0,0,0,.35);border:1px solid var(--brd);color:var(--txt);border-radius:12px;padding:12px;font-size:15px;outline:none}
-input:focus,textarea:focus{border-color:var(--acc)}
+input,textarea,select{width:100%;background:#fff;border:1px solid var(--brd);color:var(--txt);border-radius:12px;padding:12px;font-size:15px;outline:none}
+input:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--brd);vertical-align:top}
 th{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
 .twrap{overflow-x:auto;margin:0 -4px;padding:0 4px}
-.pill{display:inline-block;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;background:rgba(47,224,140,.15);color:var(--ok);border:1px solid rgba(47,224,140,.4)}
-.pill.off{background:rgba(255,93,122,.13);color:var(--danger);border-color:rgba(255,93,122,.4)}
+.pill{display:inline-block;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;background:rgba(5,150,105,.12);color:var(--ok);border:1px solid rgba(5,150,105,.4)}
+.pill.off{background:rgba(225,29,72,.1);color:var(--danger);border-color:rgba(225,29,72,.4)}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
 .hero{text-align:center;padding:34px 16px 10px}
 .hero h1{font-size:30px;font-weight:900;line-height:1.15}
 .hero h1 span{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
 .hero p{color:var(--mut);margin-top:10px;font-size:14px}
 .center{max-width:440px;margin:14px auto}
-#toast{position:fixed;left:50%;transform:translateX(-50%) translateY(20px);bottom:22px;z-index:99;background:rgba(10,14,30,.95);border:1px solid var(--brd);padding:12px 18px;border-radius:14px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;max-width:92vw}
+#toast{position:fixed;left:50%;transform:translateX(-50%) translateY(20px);bottom:22px;z-index:99;background:rgba(255,255,255,.96);color:var(--txt);border:1px solid var(--brd);box-shadow:0 10px 30px rgba(37,99,235,.2);padding:12px 18px;border-radius:14px;font-size:14px;font-weight:600;opacity:0;transition:.25s;pointer-events:none;max-width:92vw}
 #toast.on{opacity:1;transform:translateX(-50%)}
 #toast.err{border-color:var(--danger)}
 .foot{text-align:center;color:var(--mut);font-size:12px;padding:26px 0 10px}
@@ -735,15 +735,17 @@ th{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
 function esc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
-function shell(title, nav, active, content, script, chip) {
+function shell(title, nav, active, content, script, chip, hideNav) {
   const navHtml = nav.map(n => '<a class="nl' + (n.k === active ? ' on' : '') + '" href="' + n.h + '">' + n.t + '</a>').join('');
+  const burger = hideNav ? '' : '<button class="burger" onclick="document.querySelector(\'aside\').classList.add(\'open\');document.getElementById(\'ov\').classList.add(\'on\')">☰</button>';
+  const side = hideNav ? '' : '<div id="ov" onclick="this.classList.remove(\'on\');document.querySelector(\'aside\').classList.remove(\'open\')"></div>'
+    + '<aside><div class="logo">⬢ CrackLib</div>' + navHtml + '</aside>';
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<title>' + esc(title) + ' — CrackLib</title><style>' + CSS + '</style></head><body>'
-    + '<header><button class="burger" onclick="document.querySelector(\'aside\').classList.add(\'open\');document.getElementById(\'ov\').classList.add(\'on\')">☰</button>'
+    + '<header>' + burger
     + '<div class="logo">⬢ CrackLib</div><div class="hsp"></div>'
     + (chip ? '<div class="chip">' + esc(chip) + '</div>' : '') + '</header>'
-    + '<div id="ov" onclick="this.classList.remove(\'on\');document.querySelector(\'aside\').classList.remove(\'open\')"></div>'
-    + '<aside><div class="logo">⬢ CrackLib</div>' + navHtml + '</aside>'
+    + side
     + '<main>' + content + '<div class="foot">CrackLib Panel • glass UI</div></main>'
     + '<div id="toast"></div>'
     + '<script>function toast(m,err){var t=document.getElementById("toast");t.textContent=m;t.className=err?"on err":"on";clearTimeout(t._x);t._x=setTimeout(function(){t.className=""},2600)}'
@@ -769,7 +771,7 @@ function pageLanding() {
   const s = 'async function doLogin(){var u=document.getElementById("l_u").value.trim().toLowerCase(),p=document.getElementById("l_p").value;'
     + 'if(!u||!p){toast("fill all fields",1);return}var r=await api("/api/login","POST",{username:u,password:p});'
     + 'if(r.j&&r.j.ok){location.href="/"+r.j.slug+"/"}else toast((r.j&&r.j.error)||"login failed",1)}';
-  return shell('Home', NAV_GUEST, 'home', c, s, '');
+  return shell('Home', NAV_GUEST, 'home', c, s, '', true);
 }
 
 function pageLogin() {
@@ -783,7 +785,7 @@ function pageLogin() {
   const s = 'async function doULogin(){var u=document.getElementById("g_u").value.trim(),p=document.getElementById("g_p").value;'
     + 'if(!u||!p){toast("fill all fields",1);return}var r=await api("/api/login-unified","POST",{username:u,password:p});'
     + 'if(r.j&&r.j.ok){if(r.j.where==="admin"){location.href="/admin"}else{location.href="/"+r.j.slug+"/"}}else toast((r.j&&r.j.error)||"login failed",1)}';
-  return shell('Login', NAV_GUEST, 'home', c, s, '');
+  return shell('Login', NAV_GUEST, 'home', c, s, '', true);
 }
 
 function pageRegister() {
@@ -798,7 +800,7 @@ function pageRegister() {
   const s = '(async function(){var m=location.search.match(/[?&]ref=([A-Za-z0-9]+)/);var el=document.getElementById("r_r");if(m){el.value=m[1].toUpperCase()}else{try{var dr=await api("/api/ref-default");if(dr.j&&dr.j.code){el.value=dr.j.code}}catch(e){}}})();'
     + 'async function doReg(){var b={name:document.getElementById("r_n").value,password:document.getElementById("r_p").value,username:document.getElementById("r_u").value.trim().toLowerCase(),ref:document.getElementById("r_r").value.trim()};'
     + 'var r=await api("/api/register","POST",b);if(r.j&&r.j.ok){location.href="/"+r.j.slug+"/"}else toast((r.j&&r.j.error)||"register failed",1)}';
-  return shell('Register', NAV_GUEST, 'reg', c, s, '');
+  return shell('Register', NAV_GUEST, 'reg', c, s, '', true);
 }
 
 function pageUserDash(slug) {
@@ -845,10 +847,10 @@ function pageAdminLogin() {
   const c = '<div class="hero"><h1>Yuvi Crack Tool</h1><p class="mut">Admin login — users apni id yahan daalenge to seedha apne dashboard jayenge.</p></div>'
     + '<div class="center"><div class="card"><h3>🛡 Login</h3>'
     + '<label>Username</label><input id="a_u"><label>Password</label><input id="a_p" type="password">'
-    + '<div class="row"><button class="btn" onclick="aLogin()">Login</button></div></div></div>';
+    + '<div class="row"><button class="btn" onclick="aLogin()">Login</button></div><p class="mut" style="margin-top:10px"><a href="/">Home</a> • <a href="/register">Register</a></p></div></div>';
   const s = 'async function aLogin(){var r=await api("/api/login-unified","POST",{username:document.getElementById("a_u").value,password:document.getElementById("a_p").value});'
     + 'if(r.j&&r.j.ok){if(r.j.where==="admin"){location.href="/admin"}else{location.href="/"+r.j.slug+"/"}}else toast("invalid login",1)}';
-  return shell('Admin', NAV_ADMIN, 'dash', c, s, 'admin');
+  return shell('Admin', NAV_ADMIN, 'dash', c, s, 'admin', true);
 }
 
 function pageAdminDash() {
