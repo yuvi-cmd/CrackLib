@@ -5,6 +5,7 @@
 const LIB_KEY = 'MySecretKey2026_VIP';
 const USER_SESS_DAYS = 30;
 const ADMIN_SESS_HOURS = 12;
+const BUILD_TAG = 'b4'; // pipeline check: bump on every deploy-debug push
 
 /* ---------------- bytes / hex / xor ---------------- */
 function hexToBytes(h) {
@@ -908,7 +909,7 @@ function pageAdminHits() {
 }
 
 /* ================= router ================= */
-function htmlResp(h) { return new Response(h, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }); }
+function htmlResp(h) { return new Response(h, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Build-Tag': BUILD_TAG } }); }
 
 export default {
   async fetch(req, env, ctx) {
