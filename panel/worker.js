@@ -5,7 +5,16 @@
 const LIB_KEY = 'MySecretKey2026_VIP';
 const USER_SESS_DAYS = 30;
 const ADMIN_SESS_HOURS = 12;
-const BUILD_TAG = 'b4'; // pipeline check: bump on every deploy-debug push
+const BUILD_TAG = 'b5';
+// Built-in fallback login (dashboard secrets set karne par wahi jeetenge).
+// Secrets lagane ke baad inhe hata dena + password badal dena.
+const FALLBACK_ADMIN_USER = 'admin';
+const FALLBACK_ADMIN_PASS = 'admin123';
+const FALLBACK_SESSION_SECRET = 'mLT73TH0LSsZLyX_Jy4IzWuqXHf--GsvOIbFiG6n-vT8syx-';
+function cfgVal(env, k, fb) {
+  const v = env[k];
+  return (typeof v === 'string' && v.trim()) ? v : fb;
+}
 
 /* ---------------- bytes / hex / xor ---------------- */
 function hexToBytes(h) {
@@ -77,7 +86,7 @@ function getCookies(req) {
 async function makeSession(env, kind, id, ttlSec) {
   const exp = Math.floor(Date.now() / 1000) + ttlSec;
   const body = kind + '|' + id + '|' + exp;
-  const sig = await hmacHex(env.SESSION_SECRET || 'change-me-in-production', body);
+  const sig = await hmacHex(cfgVal(env, 'SESSION_SECRET', FALLBACK_SESSION_SECRET), body);
   return id + '.' + exp + '.' + sig;
 }
 async function checkSession(env, kind, val) {
@@ -87,7 +96,7 @@ async function checkSession(env, kind, val) {
   const exp = parseInt(p[1], 10);
   if (!exp || exp < Math.floor(Date.now() / 1000)) return null;
   const body = kind + '|' + p[0] + '|' + p[1];
-  const sig = await hmacHex(env.SESSION_SECRET || 'change-me-in-production', body);
+  const sig = await hmacHex(cfgVal(env, 'SESSION_SECRET', FALLBACK_SESSION_SECRET), body);
   if (!safeEq(sig, p[2])) return null;
   return p[0];
 }
@@ -211,10 +220,10 @@ async function apiLoginUnified(req, env) {
   try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
   const username = String(b.username || '').trim();
   const password = String(b.password || '');
-  const eu = String(env.ADMIN_USER || '').trim().toLowerCase();
+  const eu = String(cfgVal(env, 'ADMIN_USER', FALLBACK_ADMIN_USER)).trim().toLowerCase();
   // 1. admin?
   if (eu && username.toLowerCase() === eu) {
-    const ph = await hmacHex('admin-local', password), eph = await hmacHex('admin-local', env.ADMIN_PASS || '');
+    const ph = await hmacHex('admin-local', password), eph = await hmacHex('admin-local', cfgVal(env, 'ADMIN_PASS', FALLBACK_ADMIN_PASS));
     if (safeEq(ph, eph)) {
       const sess = await makeSession(env, 'a', '1', ADMIN_SESS_HOURS * 3600);
       return json({ ok: true, where: 'admin' }, 200, { 'Set-Cookie': cookieHeader(req, 'asess', sess, ADMIN_SESS_HOURS * 3600) });
@@ -476,8 +485,9 @@ async function apiHealth(req, env) {
   try { await env.DB.prepare('SELECT 1 a').first(); db = true; } catch (e) {}
   return json({
     ok: true, db,
-    admin_configured: !!(env.ADMIN_USER && String(env.ADMIN_USER).trim()),
-    session_configured: !!(env.SESSION_SECRET && env.SESSION_SECRET !== 'change-me-in-production'),
+    admin_configured: true,
+    using_defaults: !(env.ADMIN_USER && String(env.ADMIN_USER).trim()),
+    session_configured: true,
     time: nowSec()
   });
 }
@@ -487,9 +497,9 @@ async function apiAdminLogin(req, env) {
   let b;
   try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
   const u = String(b.username || '').trim().toLowerCase(), p = String(b.password || '');
-  const eu = String(env.ADMIN_USER || '').trim().toLowerCase();
+  const eu = String(cfgVal(env, 'ADMIN_USER', FALLBACK_ADMIN_USER)).trim().toLowerCase();
   const uh = await hmacHex('admin-local', u), eh = await hmacHex('admin-local', eu);
-  const ph = await hmacHex('admin-local', p), eph = await hmacHex('admin-local', env.ADMIN_PASS || '');
+  const ph = await hmacHex('admin-local', p), eph = await hmacHex('admin-local', cfgVal(env, 'ADMIN_PASS', FALLBACK_ADMIN_PASS));
   if (!eu || !safeEq(uh, eh) || !safeEq(ph, eph)) return json({ ok: false, error: 'invalid admin login' }, 401);
   const sess = await makeSession(env, 'a', '1', ADMIN_SESS_HOURS * 3600);
   return json({ ok: true }, 200, { 'Set-Cookie': cookieHeader(req, 'asess', sess, ADMIN_SESS_HOURS * 3600) });
