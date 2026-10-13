@@ -1,4 +1,5 @@
--- CrackLib panel schema (D1). Apply: wrangler d1 execute crack --file=schema.sql
+-- CrackLib panel schema (D1). NOTE: worker khud auto-apply karta hai
+-- (ensureSchemaOnce) — manual run OPTIONAL hai. Apply: wrangler d1 execute crack --file=schema.sql
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

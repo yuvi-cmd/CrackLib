@@ -15,8 +15,9 @@ cd panel
 npm i -g wrangler
 wrangler login
 
-# 1. Tables banao (database_id already wrangler.toml me hai)
-wrangler d1 execute crack --file=schema.sql
+# 1. Tables: kuch karne ki need NAHI — worker pehli request par khud bana +
+#    migrate kar leta hai (dashboard console paste fail hota hai to skip karo).
+#    Optional manual: wrangler d1 execute crack --file=schema.sql --remote
 
 # NOTE: schema dobara chalane par nayi tables (loaders, refcodes, keys) ban
 # jayengi + purane pkgs panel_url me migrate honge. Agar bahut purana test

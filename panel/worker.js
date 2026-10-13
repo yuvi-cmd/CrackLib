@@ -113,6 +113,39 @@ async function needAdmin(req, env) {
 }
 function nowSec() { return Math.floor(Date.now() / 1000); }
 
+/* ================= auto-schema (manual SQL ki need nahi) =================
+   Pehli request par tables/indexes khud ban jate hain + purana pkgs layout
+   migrate ho jata hai. D1 Console me schema paste karne ki zaroorat nahi. */
+const SCHEMA_DDL = [
+  `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, username TEXT NOT NULL UNIQUE, pass_hash TEXT NOT NULL, pass_salt TEXT NOT NULL, ref_code TEXT NOT NULL UNIQUE, referred_by INTEGER, blocked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS user_urls (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, panel_url TEXT NOT NULL DEFAULT '', endpoints TEXT NOT NULL DEFAULT '["/connect","/server","/api/verify","/api.php","/api/license"]', target TEXT NOT NULL DEFAULT '', refresh INTEGER NOT NULL DEFAULT 300, updated_at INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS hits (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, pkg TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS keys (k TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL DEFAULT 'key', created_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS loaders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL DEFAULT 'Default', pkg TEXT NOT NULL, url TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, UNIQUE(user_id, pkg))`,
+  `CREATE TABLE IF NOT EXISTS refcodes (code TEXT PRIMARY KEY, owner_user_id INTEGER, duration_days INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL DEFAULT 0, is_default INTEGER NOT NULL DEFAULT 0, max_uses INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_hits_user ON hits(user_id, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_hits_time ON hits(created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_loaders_user ON loaders(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_loaders_pkg ON loaders(pkg)`
+];
+async function ensureSchema(env) {
+  for (const sql of SCHEMA_DDL) {
+    try { await env.DB.prepare(sql).run(); } catch (e) { /* exists / retry next boot */ }
+  }
+  try {
+    const has = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='pkgs'").first();
+    if (has) {
+      await env.DB.prepare(`INSERT INTO loaders (user_id,name,pkg,url,created_at) SELECT p.user_id, p.pkg, p.pkg, IFNULL(u.panel_url,''), strftime('%s','now') FROM pkgs p LEFT JOIN user_urls u ON u.user_id=p.user_id WHERE NOT EXISTS (SELECT 1 FROM loaders l WHERE l.pkg=p.pkg AND l.user_id=p.user_id)`).run();
+      await env.DB.prepare('DROP TABLE IF EXISTS pkgs').run();
+    }
+  } catch (e) { /* next boot retry */ }
+}
+let schemaPromise = null;
+function ensureSchemaOnce(env) {
+  if (!schemaPromise) schemaPromise = ensureSchema(env).catch(() => {});
+  return schemaPromise;
+}
+
 /* ================= API: public ================= */
 async function apiRegister(req, env) {
   let b;
@@ -880,6 +913,7 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname;
     const m = req.method;
+    try { await ensureSchemaOnce(env); } catch (e) {}
 
     /* --- lib + auth APIs --- */
     if (path === '/api/health') return apiHealth(req, env);
