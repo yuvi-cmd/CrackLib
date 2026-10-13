@@ -124,6 +124,7 @@ async function apiRegister(req, env) {
   if (!name) return json({ ok: false, error: 'name required' }, 400);
   if (!/^[a-z0-9_]{3,20}$/.test(username)) return json({ ok: false, error: 'username: a-z 0-9 _ , 3-20 chars' }, 400);
   if (password.length < 4) return json({ ok: false, error: 'password min 4 chars' }, 400);
+  if (!ref) return json({ ok: false, error: 'referral code required — admin se lo' }, 400);
   const exists = await env.DB.prepare('SELECT id FROM users WHERE username=?').bind(username).first();
   if (exists) return json({ ok: false, error: 'username taken' }, 409);
   let referred_by = null;
@@ -176,7 +177,9 @@ async function apiLoginUnified(req, env) {
   try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
   const username = String(b.username || '').trim();
   const password = String(b.password || '');
-  if (env.ADMIN_USER && username === env.ADMIN_USER) {
+  const eu = String(env.ADMIN_USER || '').trim().toLowerCase();
+  // 1. admin?
+  if (eu && username.toLowerCase() === eu) {
     const ph = await hmacHex('admin-local', password), eph = await hmacHex('admin-local', env.ADMIN_PASS || '');
     if (safeEq(ph, eph)) {
       const sess = await makeSession(env, 'a', '1', ADMIN_SESS_HOURS * 3600);
@@ -433,14 +436,27 @@ async function apiValidate(req, env, ctx) {
   return new Response(libEncrypt(JSON.stringify(cfg)), { headers: { 'Content-Type': 'text/plain' } });
 }
 
+/* ================= API: health (public, no secrets leaked) ================= */
+async function apiHealth(req, env) {
+  let db = false;
+  try { await env.DB.prepare('SELECT 1 a').first(); db = true; } catch (e) {}
+  return json({
+    ok: true, db,
+    admin_configured: !!(env.ADMIN_USER && String(env.ADMIN_USER).trim()),
+    session_configured: !!(env.SESSION_SECRET && env.SESSION_SECRET !== 'change-me-in-production'),
+    time: nowSec()
+  });
+}
+
 /* ================= API: admin ================= */
 async function apiAdminLogin(req, env) {
   let b;
   try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
-  const u = String(b.username || ''), p = String(b.password || '');
-  const uh = await hmacHex('admin-local', u), eh = await hmacHex('admin-local', env.ADMIN_USER || '');
+  const u = String(b.username || '').trim().toLowerCase(), p = String(b.password || '');
+  const eu = String(env.ADMIN_USER || '').trim().toLowerCase();
+  const uh = await hmacHex('admin-local', u), eh = await hmacHex('admin-local', eu);
   const ph = await hmacHex('admin-local', p), eph = await hmacHex('admin-local', env.ADMIN_PASS || '');
-  if (!env.ADMIN_USER || !safeEq(uh, eh) || !safeEq(ph, eph)) return json({ ok: false, error: 'invalid admin login' }, 401);
+  if (!eu || !safeEq(uh, eh) || !safeEq(ph, eph)) return json({ ok: false, error: 'invalid admin login' }, 401);
   const sess = await makeSession(env, 'a', '1', ADMIN_SESS_HOURS * 3600);
   return json({ ok: true }, 200, { 'Set-Cookie': cookieHeader(req, 'asess', sess, ADMIN_SESS_HOURS * 3600) });
 }
@@ -742,7 +758,7 @@ function pageRegister() {
     + '<label>Name</label><input id="r_n" placeholder="Your name">'
     + '<label>Username (panel url: domain.com/<b>username</b>/)</label><input id="r_u" placeholder="a-z 0-9 _">'
     + '<label>Password</label><input id="r_p" type="password">'
-    + '<label>Referral code (auto-filled)</label><input id="r_r" placeholder="optional">'
+    + '<label>Referral code (required — admin se lo, auto-filled)</label><input id="r_r" placeholder="required">'
     + '<div class="row"><button class="btn" onclick="doReg()">Register & open my panel</button></div>'
     + '<p class="mut" style="margin-top:10px">Already have an account? <a href="/">Login</a></p>'
     + '</div></div>';
@@ -866,6 +882,7 @@ export default {
     const m = req.method;
 
     /* --- lib + auth APIs --- */
+    if (path === '/api/health') return apiHealth(req, env);
     if (path === '/api/validate' && m === 'POST') return apiValidate(req, env, ctx);
     if (path === '/api/register' && m === 'POST') return apiRegister(req, env);
     if (path === '/api/login' && m === 'POST') return apiLogin(req, env);
