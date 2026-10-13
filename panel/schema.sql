@@ -35,5 +35,12 @@ CREATE TABLE IF NOT EXISTS hits (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS keys (
+  k TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT 'key',
+  created_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_hits_user ON hits(user_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_hits_time ON hits(created_at DESC);

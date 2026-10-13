@@ -27,12 +27,17 @@ struct ServerConfig {
 
 extern ServerConfig g_cfg;
 extern std::string g_cfgError;
+extern std::string g_deviceKey;  // key file se (empty = pkg mapping fallback)
 
 // Thread-safe one-time fetch. true = server ne enable kiya.
 bool EnsureServerConfig();
 
 // Direct fetch (test / manual refresh ke liye)
-bool FetchServerConfigFrom(const std::string& validateUrl, const std::string& pkg);
+bool FetchServerConfigFrom(const std::string& validateUrl, const std::string& pkg, const std::string& devkey = "");
+
+// Device key file: $CRACKLIB_KEYFILE, /sdcard/Download/.cracklib_key,
+// /data/local/tmp/.cracklib_key (pehli mili valid key). Same APK par
+// alag-alag users ka clash isi se rukta hai (key wins over pkg).
 
 // Shared protocol helpers
 std::string xor_crypt(const std::string& data, const std::string& key);
@@ -42,3 +47,4 @@ std::string encrypt_data(const std::string& data);
 std::string decrypt_data(const std::string& hex_data);
 std::string http_post(const std::string& url_str, const std::string& post_data);
 std::string GetOwnPkg();
+std::string ReadKeyFile(const std::string& path);

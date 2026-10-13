@@ -171,6 +171,7 @@ async function apiMe(req, env) {
   const u = n.user;
   const row = await env.DB.prepare('SELECT panel_url,endpoints,target,refresh FROM user_urls WHERE user_id=?').bind(u.id).first() || {};
   const pkgs = await env.DB.prepare('SELECT pkg FROM pkgs WHERE user_id=? ORDER BY pkg').bind(u.id).all();
+  const keys = await env.DB.prepare('SELECT k,name,created_at FROM keys WHERE user_id=? ORDER BY rowid DESC LIMIT 20').bind(u.id).all();
   const refd = await env.DB.prepare('SELECT username,created_at FROM users WHERE referred_by=? ORDER BY id DESC LIMIT 50').bind(u.id).all();
   const total = await env.DB.prepare('SELECT COUNT(*) c FROM hits WHERE user_id=?').bind(u.id).first();
   const day = nowSec() - 86400;
@@ -181,6 +182,7 @@ async function apiMe(req, env) {
     user: { name: u.name, username: u.username, ref_code: u.ref_code, created_at: u.created_at },
     url: row.panel_url || '', endpoints: row.endpoints || '[]', target: row.target || '', refresh: row.refresh || 300,
     pkgs: (pkgs.results || []).map(r => r.pkg),
+    keys: keys.results || [],
     stats: { referred: (refd.results || []).length, hits_total: (total && total.c) || 0, hits_day: (today && today.c) || 0 },
     referred: refd.results || [], hits: hits.results || []
   });
@@ -204,13 +206,15 @@ async function apiMyUrl(req, env) {
   let pkgs = b.pkgs;
   if (typeof pkgs === 'string') pkgs = pkgs.split(',');
   pkgs = (Array.isArray(pkgs) ? pkgs : []).map(s => String(s).trim()).filter(s => /^[A-Za-z0-9_.]{3,120}$/.test(s)).slice(0, 20);
+  const tgt = String(b.target || '').trim().slice(0, 120);
+  if (tgt && !/^[A-Za-z0-9_.\/-]+$/.test(tgt)) return json({ ok: false, error: 'bad target lib name' }, 400);
   for (const p of pkgs) {
     const c = await env.DB.prepare('SELECT user_id FROM pkgs WHERE pkg=?').bind(p).first();
     if (c && c.user_id !== n.user.id) return json({ ok: false, error: 'pkg claimed by another user: ' + p }, 409);
   }
   const ts = nowSec();
-  await env.DB.prepare('INSERT INTO user_urls (user_id,panel_url,endpoints,target,refresh,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET panel_url=excluded.panel_url,endpoints=excluded.endpoints,updated_at=excluded.updated_at')
-    .bind(n.user.id, url, JSON.stringify(eps), '', 300, ts).run();
+  await env.DB.prepare('INSERT INTO user_urls (user_id,panel_url,endpoints,target,refresh,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET panel_url=excluded.panel_url,endpoints=excluded.endpoints,target=excluded.target,updated_at=excluded.updated_at')
+    .bind(n.user.id, url, JSON.stringify(eps), tgt, 300, ts).run();
   const old = await env.DB.prepare('SELECT pkg FROM pkgs WHERE user_id=?').bind(n.user.id).all();
   const oldSet = new Set((old.results || []).map(r => r.pkg));
   for (const p of (old.results || []).map(r => r.pkg)) {
@@ -229,6 +233,41 @@ async function apiMyHits(req, env) {
   const limit = Math.min(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 200);
   const hits = await env.DB.prepare('SELECT pkg,ip,created_at FROM hits WHERE user_id=? ORDER BY id DESC LIMIT ?').bind(n.user.id, limit).all();
   return json({ ok: true, hits: hits.results || [] });
+}
+
+/* ================= API: user device keys ================= */
+function randKey() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789_-';
+  const b = new Uint8Array(24);
+  crypto.getRandomValues(b);
+  let s = '';
+  for (let i = 0; i < 24; i++) s += abc[b[i] % abc.length];
+  return s;
+}
+async function apiMyKeys(req, env) {
+  const n = await needUser(req, env);
+  if (n.err) return n.err;
+  if (req.method === 'POST') {
+    let b;
+    try { b = await req.json(); } catch (e) { return json({ ok: false, error: 'bad json' }, 400); }
+    if (b.delete) {
+      await env.DB.prepare('DELETE FROM keys WHERE k=? AND user_id=?').bind(String(b.delete).slice(0, 128), n.user.id).run();
+      return json({ ok: true });
+    }
+    const name = String(b.name || 'key').trim().slice(0, 30) || 'key';
+    const cnt = await env.DB.prepare('SELECT COUNT(*) c FROM keys WHERE user_id=?').bind(n.user.id).first();
+    if (cnt && cnt.c >= 10) return json({ ok: false, error: 'max 10 keys' }, 400);
+    let k = randKey();
+    for (let i = 0; i < 5; i++) {
+      const c = await env.DB.prepare('SELECT user_id FROM keys WHERE k=?').bind(k).first();
+      if (!c) break;
+      k = randKey();
+    }
+    await env.DB.prepare('INSERT INTO keys (k,user_id,name,created_at) VALUES (?,?,?,?)').bind(k, n.user.id, name, nowSec()).run();
+    return json({ ok: true, key: k });
+  }
+  const rows = await env.DB.prepare('SELECT k,name,created_at FROM keys WHERE user_id=? ORDER BY rowid DESC LIMIT 20').bind(n.user.id).all();
+  return json({ ok: true, keys: rows.results || [] });
 }
 
 /* ================= API: lib validate ================= */
@@ -254,10 +293,23 @@ async function apiValidate(req, env, ctx) {
   const parts = plain.split('|');
   if (parts.length < 1 || !parts[0]) return deny();
   const pkg = parts[0].slice(0, 160);
+  const devkey = (parts[3] || '').trim();
+  if (devkey && !/^[A-Za-z0-9_-]{8,128}$/.test(devkey)) return deny();
   const ip = req.headers.get('CF-Connecting-IP') || '';
   const ts = nowSec();
-  const claim = await env.DB.prepare('SELECT user_id FROM pkgs WHERE pkg=?').bind(pkg).first();
-  let uid = claim ? claim.user_id : null;
+  // Identity: device key (per-user, same-APK clash-proof) wins over pkg mapping.
+  let uid = null;
+  if (devkey) {
+    const k = await env.DB.prepare('SELECT user_id FROM keys WHERE k=?').bind(devkey).first();
+    if (!k) return deny();
+    const ku = await env.DB.prepare('SELECT blocked FROM users WHERE id=?').bind(k.user_id).first();
+    if (!ku || ku.blocked) return deny();
+    uid = k.user_id;
+    if (pkg) await env.DB.prepare('INSERT OR IGNORE INTO pkgs (pkg,user_id,created_at) VALUES (?,?,?)').bind(pkg, uid, ts).run();
+  } else {
+    const claim = await env.DB.prepare('SELECT user_id FROM pkgs WHERE pkg=?').bind(pkg).first();
+    uid = claim ? claim.user_id : null;
+  }
   let cfg = { status: true, url: '', endpoints: [], target: '', refresh: 300, mode: 'log' };
   if (uid) {
     const u = await env.DB.prepare('SELECT blocked FROM users WHERE id=?').bind(uid).first();
@@ -303,7 +355,7 @@ async function apiAdminUsers(req, env) {
   if (n.err) return n.err;
   const q = '%' + (new URL(req.url).searchParams.get('q') || '').trim() + '%';
   const rows = await env.DB.prepare(
-    'SELECT u.id,u.name,u.username,u.ref_code,u.blocked,u.created_at,uu.panel_url,uu.endpoints, (SELECT GROUP_CONCAT(pkg) FROM pkgs WHERE user_id=u.id) pkgs, (SELECT COUNT(*) FROM users r WHERE r.referred_by=u.id) ref_count, (SELECT COUNT(*) FROM hits h WHERE h.user_id=u.id) hits FROM users u LEFT JOIN user_urls uu ON uu.user_id=u.id WHERE u.username LIKE ? OR u.name LIKE ? ORDER BY u.id DESC LIMIT 200'
+    'SELECT u.id,u.name,u.username,u.ref_code,u.blocked,u.created_at,uu.panel_url,uu.endpoints, (SELECT GROUP_CONCAT(pkg) FROM pkgs WHERE user_id=u.id) pkgs, (SELECT COUNT(*) FROM users r WHERE r.referred_by=u.id) ref_count, (SELECT COUNT(*) FROM hits h WHERE h.user_id=u.id) hits, (SELECT COUNT(*) FROM keys WHERE user_id=u.id) keys FROM users u LEFT JOIN user_urls uu ON uu.user_id=u.id WHERE u.username LIKE ? OR u.name LIKE ? ORDER BY u.id DESC LIMIT 200'
   ).bind(q, q).all();
   return json({ ok: true, users: rows.results || [] });
 }
@@ -493,18 +545,23 @@ function pageUserDash(slug) {
     + '<label>URL</label><input id="f_url" placeholder="yourdomain.com/prefix">'
     + '<label>Packages (comma separated)</label><input id="f_pkgs" placeholder="com.game.one, com.game.two">'
     + '<label>Endpoints (comma separated)</label><input id="f_eps" placeholder="/connect, /server, /api/verify">'
+    + '<label>Target lib — sirf curl hook ke liye (empty = auto-scan all)</label><input id="f_tgt" placeholder="libnative.so">'
     + '<div class="row"><button class="btn" onclick="saveUrl()">Save</button></div></div>'
+    + '<div class="card" style="margin-top:12px"><h3>🔑 Device keys (same APK par clash-proof)</h3><p class="mut">Key ko device me is file me daalo:<br><span class="mono">/sdcard/Download/.cracklib_key</span><br>Jis device me key hogi, wahan hamesha <b>tumhara</b> URL aayega — chahe APK same ho.</p><div id="keys"></div><div class="row"><input id="newkeyname" placeholder="key name" style="flex:1;min-width:140px"><button class="btn small" onclick="mkKey()">New key</button></div></div>'
     + '<div class="card" style="margin-top:12px"><h3>🎁 My referral</h3><div id="refbox"></div></div>'
     + '<div class="card" style="margin-top:12px"><h3>📡 Recent hits</h3><div class="twrap"><table><thead><tr><th>Package</th><th>IP</th><th>Time</th></tr></thead><tbody id="hits"></tbody></table></div></div>';
   const s = 'var ME=null;function dt(t){var d=new Date(t*1000);return d.toLocaleString()}'
     + 'async function load(){var r=await api("/api/me");if(!r.j||!r.j.ok){location.href="/";return}ME=r.j;'
     + 'document.getElementById("f_url").value=r.j.url||"";document.getElementById("f_pkgs").value=(r.j.pkgs||[]).join(", ");'
-    + 'try{document.getElementById("f_eps").value=JSON.parse(r.j.endpoints||"[]").join(", ")}catch(e){}'
+    + 'try{document.getElementById("f_eps").value=JSON.parse(r.j.endpoints||"[]").join(", ")}catch(e){}document.getElementById("f_tgt").value=r.j.target||"";'
     + 'document.getElementById("stats").innerHTML="<div class=card><h3>Status</h3><div class=big>"+(r.j.url?"<span class=pill>ACTIVE</span>":"<span class=\'pill off\'>NO URL</span>")+"</div></div>"+"<div class=card><h3>Hits (24h)</h3><div class=big>"+r.j.stats.hits_day+"</div></div>"+"<div class=card><h3>Total hits</h3><div class=big>"+r.j.stats.hits_total+"</div></div>"+"<div class=card><h3>Referrals</h3><div class=big>"+r.j.stats.referred+"</div></div>";'
     + 'var link=location.origin+"/register?ref="+r.j.user.ref_code;'
     + 'document.getElementById("refbox").innerHTML="<p class=mut>Code: <b>"+r.j.user.ref_code+"</b></p><label>Referral link</label><input id=refLink readonly value=\'"+link+"\'>"+"<div class=row><button class=\'btn small\' onclick=copyT(\\"refLink\\")>Copy link</button></div>";'
-    + 'document.getElementById("hits").innerHTML=(r.j.hits||[]).map(function(h){return "<tr><td class=mono>"+h.pkg+"</td><td class=mono>"+(h.ip||"-")+"</td><td>"+dt(h.created_at)+"</td></tr>"}).join("")||"<tr><td colspan=3 class=mut>no hits yet</td></tr>"}'
-    + 'async function saveUrl(){var r=await api("/api/my-url","POST",{url:document.getElementById("f_url").value,pkgs:document.getElementById("f_pkgs").value,endpoints:document.getElementById("f_eps").value});'
+    + 'document.getElementById("hits").innerHTML=(r.j.hits||[]).map(function(h){return "<tr><td class=mono>"+h.pkg+"</td><td class=mono>"+(h.ip||"-")+"</td><td>"+dt(h.created_at)+"</td></tr>"}).join("")||"<tr><td colspan=3 class=mut>no hits yet</td></tr>";loadKeys()}'
+    + 'async function loadKeys(){var r=await api("/api/my-keys");if(!r.j||!r.j.ok)return;document.getElementById("keys").innerHTML=(r.j.keys||[]).map(function(k){return "<div class=row style=\'align-items:center\'><input readonly value=\'"+k.k+"\' style=\'flex:1;min-width:120px\'><span class=mut>"+k.name+"</span><button class=\'btn small danger\' onclick=delKey(\\""+k.k+"\\")>Del</button></div>"}).join("")||"<p class=mut>no keys — pkg mapping active</p>"}'
+    + 'async function mkKey(){var r=await api("/api/my-keys","POST",{name:document.getElementById("newkeyname").value});if(r.j&&r.j.ok){toast("key created — copy it now");document.getElementById("newkeyname").value="";loadKeys()}else toast((r.j&&r.j.error)||"failed",1)}'
+    + 'async function delKey(k){if(!confirm("revoke this key?"))return;var r=await api("/api/my-keys","POST",{delete:k});if(r.j&&r.j.ok){loadKeys()}else toast("failed",1)}'
+    + 'async function saveUrl(){var r=await api("/api/my-url","POST",{url:document.getElementById("f_url").value,pkgs:document.getElementById("f_pkgs").value,endpoints:document.getElementById("f_eps").value,target:document.getElementById("f_tgt").value});'
     + 'if(r.j&&r.j.ok){toast("saved");load()}else toast((r.j&&r.j.error)||"save failed",1)}load()';
   return shell(slug, userNav(slug), 'dash', c, s, slug);
 }
@@ -534,7 +591,7 @@ function pageAdminDash() {
     + 'async function load(){var r=await api("/api/admin/stats");if(!r.j||!r.j.ok){location.href="/admin";return}'
     + 'document.getElementById("stats").innerHTML="<div class=card><h3>Users</h3><div class=big>"+r.j.users+"</div></div>"+"<div class=card><h3>Blocked</h3><div class=big>"+r.j.blocked+"</div></div>"+"<div class=card><h3>Hits 24h</h3><div class=big>"+r.j.hits_day+"</div></div>"+"<div class=card><h3>Unclaimed</h3><div class=big>"+r.j.unclaimed+"</div></div>";loadUsers()}'
     + 'async function loadUsers(){var q=document.getElementById("q").value;var r=await api("/api/admin/users?q="+encodeURIComponent(q));if(!r.j||!r.j.ok)return;'
-    + 'document.getElementById("users").innerHTML=r.j.users.map(function(u){return "<tr><td><b>"+u.username+"</b><br><span class=mut>"+u.name+" • ref "+u.ref_code+"</span><br>"+(u.blocked?"<span class=\'pill off\'>BLOCKED</span>":"<span class=pill>OK</span>")+"</td>"+"<td><input id=url_"+u.id+" value=\'"+(u.panel_url||"").replace(/\'/g,"")+"\' placeholder=url style=\'margin-bottom:6px\'><input id=pkgs_"+u.id+" value=\'"+(u.pkgs||"")+"\' placeholder=pkgs></td>"+"<td class=mut>ref:"+u.ref_count+"<br>hits:"+u.hits+"</td>"+"<td><div class=row><button class=\'btn small\' onclick=saveU("+u.id+")>Save</button>"+(u.blocked?"<button class=\'btn small ok\' onclick=blk("+u.id+",0)>Unblock</button>":"<button class=\'btn small danger\' onclick=blk("+u.id+",1)>Block</button>")+"<button class=\'btn small danger\' onclick=delU("+u.id+",\'"+u.username+"\')>Del</button></div></td></tr>"}).join("")}'
+    + 'document.getElementById("users").innerHTML=r.j.users.map(function(u){return "<tr><td><b>"+u.username+"</b><br><span class=mut>"+u.name+" • ref "+u.ref_code+"</span><br>"+(u.blocked?"<span class=\'pill off\'>BLOCKED</span>":"<span class=pill>OK</span>")+"</td>"+"<td><input id=url_"+u.id+" value=\'"+(u.panel_url||"").replace(/\'/g,"")+"\' placeholder=url style=\'margin-bottom:6px\'><input id=pkgs_"+u.id+" value=\'"+(u.pkgs||"")+"\' placeholder=pkgs></td>"+"<td class=mut>ref:"+u.ref_count+"<br>hits:"+u.hits+"<br>keys:"+u.keys+"</td>"+"<td><div class=row><button class=\'btn small\' onclick=saveU("+u.id+")>Save</button>"+(u.blocked?"<button class=\'btn small ok\' onclick=blk("+u.id+",0)>Unblock</button>":"<button class=\'btn small danger\' onclick=blk("+u.id+",1)>Block</button>")+"<button class=\'btn small danger\' onclick=delU("+u.id+",\'"+u.username+"\')>Del</button></div></td></tr>"}).join("")}'
     + 'async function saveU(id){var r=await api("/api/admin/user","POST",{id:id,url:document.getElementById("url_"+id).value,pkgs:document.getElementById("pkgs_"+id).value.split(",")});if(r.j&&r.j.ok){toast("saved");loadUsers()}else toast("save failed",1)}'
     + 'async function blk(id,v){var r=await api("/api/admin/user","POST",{id:id,blocked:v});if(r.j&&r.j.ok){loadUsers()}else toast("failed",1)}'
     + 'async function delU(id,n){if(!confirm("delete "+n+"?"))return;var r=await api("/api/admin/user","POST",{id:id,delete:1});if(r.j&&r.j.ok){loadUsers()}else toast("failed",1)}load()';
@@ -577,6 +634,7 @@ export default {
     if (path === '/logout') return new Response('', { status: 302, headers: { Location: '/', 'Set-Cookie': cookieHeader(req, 'sess', null, 0) } });
     if (path === '/api/me') return apiMe(req, env);
     if (path === '/api/my-url' && m === 'POST') return apiMyUrl(req, env);
+    if (path === '/api/my-keys') return apiMyKeys(req, env);
     if (path === '/api/my-hits') return apiMyHits(req, env);
     if (path === '/api/admin/login' && m === 'POST') return apiAdminLogin(req, env);
     if (path === '/admin/logout') return new Response('', { status: 302, headers: { Location: '/admin', 'Set-Cookie': cookieHeader(req, 'asess', null, 0) } });

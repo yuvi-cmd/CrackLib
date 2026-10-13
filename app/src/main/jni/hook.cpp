@@ -237,7 +237,9 @@ std::vector<ModuleSegment> GetAllAppSegments() {
         if (strncmp(sp, "/vendor/", 8) == 0) continue;
         if (!self.empty() && strstr(sp, self.c_str())) continue;
         // sirf app-private libs: /data/app ya /data/data ke andar
-        if (!strstr(sp, "/data/app/") && !strstr(sp, "/data/data/")) continue;
+        std::string da1 = XOR("/data/app/");
+        std::string da2 = XOR("/data/data/");
+        if (!strstr(sp, da1.c_str()) && !strstr(sp, da2.c_str())) continue;
 
         uintptr_t start, end;
         char perms[5];

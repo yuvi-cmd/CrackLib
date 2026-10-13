@@ -63,12 +63,17 @@ load → pkg bhejo → panel: pkg → user → uska URL → hooks on
 
 ## Panel API spec (Worker/backend banane walo ke liye)
 
-Request:
+Request (identity: device-key wins, warna pkg mapping):
 
 ```
 POST /api/validate
-body: data=<HEX>( XOR( "pkg|libver|unix_ts", key="MySecretKey2026_VIP" ) )
+body: data=<HEX>( XOR( "pkg|libver|unix_ts|key", key="MySecretKey2026_VIP" ) )
 ```
+
+- `key` = user ke panel se bani device key, device me is file me hoti hai:
+  `/sdcard/Download/.cracklib_key` (ya `/data/local/tmp/.cracklib_key`).
+  Key sahi ho to **hamesha us user ka URL** — chahe APK same ho (no clash).
+- `key` empty ho to pkg-mapping fallback (exclusive claim, conflict par 409).
 
 Response body: same key se `HEX(XOR(json))`, json:
 
@@ -84,9 +89,20 @@ Response body: same key se `HEX(XOR(json))`, json:
 ```
 
 - `url` empty ya `mode:"log"` → find-only (koi replace nahi).
-- `target` me exact `.so` naam do to sirf wahi scan hoga, warna **saare app
-  libs** scan hote hain (kisi bhi APK ke liye).
+- `target` **har user ka apna** hota hai (panel se, sirf curl hook ke liye).
+  Exact `.so` naam do to sirf wahi scan hoga, warna **saare app libs** scan
+  hote hain (kisi bhi APK ke liye). JNI hook ko target ki need nahi — wo
+  bina target ke bhi chalta hai.
 - `status:false` → lib hooks nahi lagati.
+
+## Clash rule (same APK, alag users)
+
+| Case | Result |
+|---|---|
+| Alag APK, key nahi | pkg mapping → apna-apna URL, no clash |
+| Same APK, dono ke paas apni key | key wins → apna-apna URL, no clash |
+| Same APK, key kisi ke paas nahi | pkg ek hi user ko milega (409 conflict), dusra admin se assign karwaye |
+| Galat/revoke key | `status:false`, koi hook nahi |
 
 ## Verify (release .so par)
 
@@ -98,8 +114,9 @@ strings libCrackLib.so | grep -E "panel|FULL_TARGET|NewStringUTF|/proc/self"
 
 ## Notes / limits (honest)
 
-- Pehchan **pkg-name based** hai (build-once ka tradeoff). Mass-share rokne ke
-  liye panel me **per-user device-ID limit + hit logs + block button** rakho.
+- Pehchan **device-key first, pkg-name fallback** hai (build-once ka tradeoff).
+  Mass-share rokne ke liye panel me **hit logs + block button** rakho; key
+  leak ho to user khud revoke karke nayi bana sakta hai.
 - `GetStringUTFChars` replace par JVM ko dusra buffer milta hai — sirf
   endpoint-match par hota hai (code me WARNING comment dekho).
 - Logging default OFF hai (`ENABLE_LOGS false` dono files me). URL dekhne ke

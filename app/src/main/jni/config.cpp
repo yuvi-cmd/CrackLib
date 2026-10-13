@@ -15,8 +15,44 @@
 
 ServerConfig g_cfg;
 std::string g_cfgError;
+std::string g_deviceKey;
 static std::mutex g_cfgMutex;
 static bool g_cfgFetched = false;
+
+// ---------------- device key file ----------------
+std::string ReadKeyFile(const std::string& path) {
+    FILE* fp = fopen(path.c_str(), "r");
+    if (!fp) return "";
+    char buf[256] = {0};
+    size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+    fclose(fp);
+    std::string s(buf, n);
+    size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return "";
+    size_t b = s.find_last_not_of(" \t\r\n");
+    s = s.substr(a, b - a + 1);
+    if (s.length() < 8 || s.length() > 128) return "";
+    for (size_t i = 0; i < s.length(); i++) {
+        char c = s[i];
+        if (!(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z') &&
+            !(c >= '0' && c <= '9') && c != '_' && c != '-') return "";
+    }
+    return s;
+}
+
+static std::string FindDeviceKey() {
+    std::string envname = XOR("CRACKLIB_KEYFILE");
+    const char* ov = getenv(envname.c_str());
+    if (ov && *ov) {
+        std::string k = ReadKeyFile(ov);
+        if (!k.empty()) return k;
+    }
+    std::string p1 = XOR("/sdcard/Download/.cracklib_key");
+    std::string k = ReadKeyFile(p1);
+    if (!k.empty()) return k;
+    std::string p2 = XOR("/data/local/tmp/.cracklib_key");
+    return ReadKeyFile(p2);
+}
 
 // ---------------- crypt (XOR + HEX) ----------------
 std::string xor_crypt(const std::string& data, const std::string& key) {
@@ -221,14 +257,15 @@ static bool ApplyValidateJson(const std::string& json) {
     return true;
 }
 
-bool FetchServerConfigFrom(const std::string& validateUrl, const std::string& pkg) {
+bool FetchServerConfigFrom(const std::string& validateUrl, const std::string& pkg, const std::string& devkey) {
     if (pkg.empty()) {
         g_cfgError = "empty pkg";
         return false;
     }
     char ts[32];
     snprintf(ts, sizeof(ts), XOR("%lld"), (long long)time(nullptr));
-    std::string payload = pkg + "|" + LIB_VERSION + "|" + ts;
+    // protocol: pkg|libver|ts|key  (key empty = pkg-mapping fallback)
+    std::string payload = pkg + "|" + LIB_VERSION + "|" + ts + "|" + devkey;
     std::string post_data = std::string(XOR("data=")) + encrypt_data(payload);
 
     std::string resp = http_post(validateUrl, post_data);
@@ -248,7 +285,8 @@ bool EnsureServerConfig() {
     std::lock_guard<std::mutex> lock(g_cfgMutex);
     if (g_cfgFetched) return g_cfg.enabled;
     g_cfgFetched = true;
+    g_deviceKey = FindDeviceKey();
     std::string url = BOOTSTRAP_VALIDATE_URL;
     std::string pkg = GetOwnPkg();
-    return FetchServerConfigFrom(url, pkg);
+    return FetchServerConfigFrom(url, pkg, g_deviceKey);
 }
