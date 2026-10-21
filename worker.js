@@ -67,9 +67,9 @@ async function sha256Hex(str) {
 }
 
 // ---------------------------------------------------------------------------
-// passwords (PBKDF2-SHA256, 210k iterations, format pbkdf2$210000$salt$hash)
+// passwords (PBKDF2-SHA256; Cloudflare Workers PBKDF2 cap = 100000 iterations)
 // ---------------------------------------------------------------------------
-const PBKDF2_ITER = 210000;
+const PBKDF2_ITER = 100000;
 
 async function pbkdf2Hash(password, saltHex) {
   const key = await crypto.subtle.importKey('raw', enc(password), 'PBKDF2', false, ['deriveBits']);
@@ -80,12 +80,18 @@ async function pbkdf2Hash(password, saltHex) {
 }
 async function makePasswordHash(password) {
   const saltHex = rndHex(16);
-  return 'pbkdf2$210000$' + saltHex + '$' + await pbkdf2Hash(password, saltHex);
+  return 'pbkdf2$100000$' + saltHex + '$' + await pbkdf2Hash(password, saltHex);
 }
 async function checkPassword(stored, password) {
   const p = String(stored || '').split('$');
-  if (p.length !== 4 || p[0] !== 'pbkdf2' || p[1] !== '210000') return false;
-  return constEq(await pbkdf2Hash(password, p[2]), p[3]);
+  if (p.length !== 4 || p[0] !== 'pbkdf2') return false;
+  const storedIter = parseInt(p[1], 10);
+  if (!(storedIter > 0 && storedIter <= PBKDF2_ITER)) return false;
+  // iterate at the STORED count (backward compatible), capped by runtime limit
+  const key = await crypto.subtle.importKey('raw', enc(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: hexToBytes(p[2]), iterations: storedIter }, key, 256);
+  return constEq(bytesToHex(new Uint8Array(bits)), p[3]);
 }
 
 // ---------------------------------------------------------------------------
