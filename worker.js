@@ -958,7 +958,7 @@ const PANEL_HTML = [
   '<meta charset="utf-8"/>',
   '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>',
   '<meta name="theme-color" content="#2563eb"/>',
-  '<title>CRACK Panel</title>',
+  '<title>YUVI crack Panel</title>',
   '<link rel="stylesheet" href="/panel.css"/>',
   '</head><body>',
   '<div id="appRoot"></div>',
