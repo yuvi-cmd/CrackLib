@@ -26,6 +26,7 @@ CREATE TABLE tenants (
   code TEXT NOT NULL UNIQUE,
   register_limit INTEGER NOT NULL DEFAULT 25,
   read_only INTEGER NOT NULL DEFAULT 0,
+  is_default INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -91,3 +92,10 @@ CREATE TABLE audit_logs (
   created_at TEXT NOT NULL
 );
 CREATE INDEX idx_audit_tenant ON audit_logs(tenant_id);
+
+-- auto-schema bookkeeping (worker stamps this on boot)
+CREATE TABLE IF NOT EXISTS worker_meta (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+);
+INSERT OR REPLACE INTO worker_meta VALUES ('schema_v','3');

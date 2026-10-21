@@ -138,9 +138,9 @@ async function ensureProfessor(env) {
   const tenantId = idOf('T');
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO tenants (id, name, code, register_limit, read_only, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?)`)
-      .bind(tenantId, 'Professor (system)', tenantCode(), 50, 0, now, now),
+      `INSERT INTO tenants (id, name, code, register_limit, read_only, is_default, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?)`)
+      .bind(tenantId, 'Professor (system)', tenantCode(), 50, 0, 1, now, now),
     env.DB.prepare(
       `INSERT INTO users (id, tenant_id, username, password_hash, role, active, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?)`)
@@ -252,12 +252,13 @@ async function countUsers(env, tenantId) {
 // ============================================================================
 // AUTO-RUN SQL (schema bootstrap; stale-DB safe, idempotent, data-preserving)
 // ============================================================================
-const SCHEMA_VERSION = '2';
+const SCHEMA_VERSION = '3';
 
 const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS tenants (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
     register_limit INTEGER NOT NULL DEFAULT 25, read_only INTEGER NOT NULL DEFAULT 0,
+    is_default INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, tenant_id TEXT, username TEXT NOT NULL UNIQUE,
@@ -302,7 +303,7 @@ const SCHEMA_PROBE =
           (SELECT count(*) FROM users      WHERE password_hash IS NOT NULL) +
           (SELECT count(*) FROM apps       WHERE replace_url IS NOT NULL) +
           (SELECT count(*) FROM sessions   WHERE token_hash IS NOT NULL) +
-          (SELECT count(*) FROM tenants    WHERE register_limit IS NOT NULL) AS ok`;
+          (SELECT count(is_default) FROM tenants) AS ok`;
 
 let gSchemaReady = false;
 async function ensureSchema(env) {
@@ -318,6 +319,23 @@ async function ensureSchema(env) {
   }
 
   if (version === SCHEMA_VERSION) { gSchemaReady = true; return; }
+
+  if (version === '2') {
+    // v2 -> v3 (in-place, data preserved): tenants.is_default column + stamp
+    try {
+      await env.DB.prepare('ALTER TABLE tenants ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0').all();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message || e))) {
+        throw new Error('V2_MIGRATION: ' + String(e && e.message || e));
+      }
+    }
+    await env.DB.batch([
+      env.DB.prepare("UPDATE tenants SET is_default = CASE WHEN name='Professor (system)' THEN 1 ELSE 0 END"),
+      env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION),
+    ]);
+    gSchemaReady = true;
+    return;
+  }
 
   if (!version) {
     // no tracked version: compatible-but-untracked schema -> just stamp version
@@ -375,6 +393,7 @@ async function routeRequest(request, env, ctx) {
     if (method === 'POST' && path === '/api/v1/auth/register') return authRegister(request, env);
     if (method === 'POST' && path === '/api/v1/auth/login') return authLogin(request, env);
     if (method === 'POST' && path === '/api/v1/auth/logout') return authLogout(request, env);
+    if (method === 'GET' && path === '/api/v1/auth/default-tenant') return defaultTenantInfo(request, env);
 
     // ---------------- panel (session) ----------------
     const me = await authUser(request, env);
@@ -415,6 +434,24 @@ export default {
 // ---------------------------------------------------------------------------
 // device lookup for the .so
 // ---------------------------------------------------------------------------
+// PUBLIC: register page auto-fill — code of the DEFAULT tenant (no session)
+async function defaultTenantInfo(request, env) {
+  if (!rateLimit('dft', reqIp(request), 60, 60000)) {
+    return errResp(429, 'RATE_LIMITED', 'Too many requests.');
+  }
+  let row = await env.DB.prepare(
+    `SELECT name, code FROM tenants WHERE is_default = 1 ORDER BY created_at LIMIT 1`).first();
+  if (!row) {
+    await ensureProfessor(env);   // fresh DB: seed first
+    row = await env.DB.prepare(
+      `SELECT name, code FROM tenants WHERE is_default = 1 ORDER BY created_at LIMIT 1`).first();
+  }
+  if (!row) row = await env.DB.prepare(
+    `SELECT name, code FROM tenants WHERE name = 'Professor (system)' LIMIT 1`).first();
+  if (!row) return errResp(404, 'NO_DEFAULT_TENANT', 'No default tenant yet.');
+  return okResp({ code: row.code, name: row.name });
+}
+
 async function deviceCheck(request, env) {
   if (!rateLimit('check', reqIp(request), 240, 60000)) {
     return errResp(429, 'RATE_LIMITED', 'Too many requests.');
@@ -828,6 +865,15 @@ async function profTenantItem(request, env, me, method, path) {
   const t = await tenantById(env, tid);
   if (!t) return errResp(404, 'TENANT_NOT_FOUND', 'Tenant not found.');
 
+  if (sub === 'default' && method === 'POST') {
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE tenants SET is_default = 0`),
+      env.DB.prepare(`UPDATE tenants SET is_default = 1, updated_at = ? WHERE id = ?`).bind(isoNow(), tid),
+    ]);
+    await logAudit(env, tid, me.id, 'tenant_default_set', 'success', t.name);
+    return okResp({});
+  }
+
   if (method === 'PATCH') {
     const b = await readJson(request);
     if (!b) return errResp(400, 'MALFORMED_INPUT', 'Invalid JSON body.');
@@ -868,6 +914,16 @@ async function profTenantItem(request, env, me, method, path) {
       ...sessionsDel,
     ];
     await env.DB.batch(stmts);
+    // deleted tenant was the default -> fall back to system tenant
+    if (t.is_default) {
+      const sysT = await env.DB.prepare(`SELECT id FROM tenants WHERE name = 'Professor (system)' LIMIT 1`).first();
+      let nid = sysT && sysT.id;
+      if (!nid) {
+        const any = await env.DB.prepare(`SELECT id FROM tenants ORDER BY created_at LIMIT 1`).first();
+        nid = any && any.id;
+      }
+      if (nid) await env.DB.prepare(`UPDATE tenants SET is_default = 1 WHERE id = ?`).bind(nid).run();
+    }
     await logAudit(env, tid, me.id, 'tenant_deleted', 'success', t.name);
     return okResp({});
   }
@@ -1254,11 +1310,23 @@ function regFormHtml() {
       '<div class="field"><label>Password</label><input id="rPass" type="password" placeholder="min 8 characters" /></div>' +
       '<div class="field"><label>Confirm password</label><input id="rPass2" type="password" placeholder="same password" /></div>' +
       '<div class="field"><label>Tenant code</label><input id="rCode" placeholder="XXXXXXXX" autocapitalize="characters" />' +
-      '<span class="hint">Tenant code Professor deta hai (generate sirf professor hi karta hai).</span></div>' +
+      '<span class="hint" id="rCodeHint">Tenant code Professor deta hai (default tenant ka code auto aa jayega).</span></div>' +
       '<button class="btn btn-primary" id="authGo">Create account</button>' +
     '</div>';
 }
 function bindAuth(isReg) {
+  if (isReg) {
+    // default tenant code pre-fill (Sirf registered bhi sirf default tenant me hota hai)
+    (async function () {
+      try {
+        var d = await api('/api/v1/auth/default-tenant');
+        var inp = $('#rCode');
+        if (inp && !inp.value) inp.value = d.code;
+        var h = $('#rCodeHint');
+        if (h) h.textContent = 'Default tenant "' + d.name + '" ka code auto-set';
+      } catch (e) { /* manual code entry rahega */ }
+    })();
+  }
   var btn = $('#authGo');
   btn.onclick = async function () {
     var err = $('#authErr');
@@ -1528,9 +1596,10 @@ async function loadTenants(force) {
         '<div class="code-box" style="margin-top:10px">' +
         '<span class="val" data-act="copy-text" data-text="' + esc(t.code) + '">' + esc(t.code) + '</span>' +
         '<button class="mini-btn" data-act="copy-text" data-text="' + esc(t.code) + '">Copy</button></div>' +
-        '<div style="margin-top:10px">' + (t.read_only ? chip('read-only', 'chip-amber') : chip('registrations open', 'chip-green')) + '</div>' +
+        '<div style="margin-top:10px">' + (t.read_only ? chip('read-only', 'chip-amber') : chip('registrations open', 'chip-green')) + (t.is_default ? ' ' + chip('&#9733; default', 'chip-blue') : '') + '</div>' +
         '</div>' +
         '<div class="row-actions" style="flex-direction:column;align-items:flex-end;gap:6px">' +
+        (t.is_default ? '' : '<button class="mini-btn warn" data-act="ten-default" data-id="' + esc(t.id) + '">set default</button>') +
         (!t.read_only ? '<button class="mini-btn warn" data-act="ten-ro" data-id="' + esc(t.id) + '">set read-only</button>' :
           '<button class="mini-btn" data-act="ten-ro" data-id="' + esc(t.id) + '">reopen</button>') +
         '<button class="mini-btn" data-act="ten-details" data-id="' + esc(t.id) + '">Details</button>' +
@@ -1784,6 +1853,14 @@ document.addEventListener('click', function (e) {
         }
       })(); break;
     case 'ten-details': tenantDetailsModal(id); break;
+    case 'ten-default': (async function () {
+      if ((S.user && S.user.role) !== 'professor') return;
+      try {
+        await api('/api/v1/prof/tenants/' + encodeURIComponent(id) + '/default', { method: 'POST' });
+        toast('Default tenant set — register page pe code auto-fill hoga', 'ok');
+        await loadTenants(true);
+      } catch (j) { toast(j.message || 'Failed', 'err'); }
+    })(); break;
     case 'ten-edit': tenantEditModal(id); break;
     case 'ten-ro': (async function () {
       var t = null;
