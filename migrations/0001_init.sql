@@ -38,6 +38,7 @@ CREATE TABLE users (
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('professor','user')),
   active INTEGER NOT NULL DEFAULT 1,
+  is_enabled INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -98,4 +99,4 @@ CREATE TABLE IF NOT EXISTS worker_meta (
   k TEXT PRIMARY KEY,
   v TEXT NOT NULL
 );
-INSERT OR REPLACE INTO worker_meta VALUES ('schema_v','4');
+INSERT OR REPLACE INTO worker_meta VALUES ('schema_v','5');

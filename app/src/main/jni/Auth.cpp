@@ -214,7 +214,12 @@ namespace arcsec {
 //   inner resp JSON: {"found","enabled","replace_url","lib_name","ts","rnd"}
 // Replay: dstaints worker-side ts freshness + rnd echo; native re-verifies.
 // ---------------------------------------------------------------------------
-const char ARCSEC_MASTER[] = "ARCSEC-KEY-2026-11|9f3b1d7a6c2a4e8f9b1f8d4e2a6c5b7d|Wq8Tz4KmR";
+// master: .so me plaintext NAHI (xor.h compile-time obfuscated, strings se nahi milega)
+const std::string& arcsec_master() {
+    static const std::string m(
+        XOR("ARCSEC-KEY-2026-11|9f3b1d7a6c2a4e8f9b1f8d4e2a6c5b7d|Wq8Tz4KmR"));
+    return m;
+}
 
 const uint8_t ARCSEC_SBOX[256] = {
   0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
@@ -412,10 +417,11 @@ void arcsec_hkdf(const std::string& master, const char* ctx,
                  const std::string& idHex, const uint8_t nonce[12],
                  uint8_t out[32]) {
   // RFC 5869: PRK = HMAC(salt, IKM); expand: T1 = HMAC(PRK, info || 0x01)
-  std::string salt = std::string("arcsec/v1/") + ctx + "|" + idHex;
+  std::string salt = std::string(XOR("arcsec/v1/")) + ctx + "|" + idHex;
   uint8_t prk[32];
+  const std::string& mk = arcsec_master();
   arc::hmac_sha256((const uint8_t*)salt.data(), salt.size(),
-                   (const uint8_t*)ARCSEC_MASTER, strlen(ARCSEC_MASTER), prk);
+                   (const uint8_t*)mk.data(), mk.size(), prk);
   std::string info((const char*)nonce, 12);
   info.push_back((char)0x01);
   arc::hmac_sha256(prk, 32, (const uint8_t*)info.data(), info.size(), out);
@@ -1043,6 +1049,49 @@ jmethodID mid_s(JNIEnv* env, jclass c, const char* name, const char* sig) {
 }
 
 // --------------------------------------------------------------------------
+// Lib-OFF toast — bina kisi Java ke (JNI se hi). Jab professor user OFF kare
+// ya Server OFF ho: sync cycle me ekdum saaf "lib is OFF" toast dikhata hai.
+// Throttle: 300s ek baar (sync cycle me spam nahi).
+// --------------------------------------------------------------------------
+void arc_show_toast_off(JNIEnv* env) {
+    static std::atomic<int64_t> g_last_toast{0};
+    int64_t now = (int64_t)time(nullptr);
+    int64_t prev = g_last_toast.load();
+    if (now - prev < 300) return;
+    if (!g_last_toast.compare_exchange_strong(prev, now)) return;
+    if (!env) return;
+    do {
+        jclass at = find_class(env, XOR("android/app/ActivityThread"));
+        jmethodID cur = mid_s(env, at, XOR("currentApplication"),
+                              XOR("()Landroid/app/Application;"));
+        if (!at || !cur) break;
+        jobject app = env->CallStaticObjectMethod(at, cur);
+        jni_clear(env);
+        env->DeleteLocalRef(at);
+        if (!app) break;
+        jstring msg = std_to_jstr(env, XOR("lib is OFF"));
+        if (!msg) break;
+        jclass tcls = find_class(env, XOR("android/widget/Toast"));
+        jmethodID mk = mid_s(env, tcls, XOR("makeText"),
+                             XOR("(Landroid/content/Context;Ljava/lang/CharSequence;I)"
+                                 "Landroid/widget/Toast;"));
+        jobject t = nullptr;
+        if (tcls && mk) {
+            t = env->CallStaticObjectMethod(tcls, mk, app, msg, (jint)0);  // LENGTH_SHORT
+            jni_clear(env);
+            jmethodID showM = mid(env, tcls, XOR("show"), XOR("()V"));
+            if (t && showM) { env->CallVoidMethod(t, showM); jni_clear(env); }
+        }
+        if (t) env->DeleteLocalRef(t);
+        if (tcls) env->DeleteLocalRef(tcls);
+        env->DeleteLocalRef(msg);
+        env->DeleteLocalRef(app);
+        return;
+    } while (0);
+    ArcLog("TOAST", "lib is OFF");   // JNI fail fallback (log-only)
+}
+
+// --------------------------------------------------------------------------
 // Package name + app-private dir resolution
 // --------------------------------------------------------------------------
 bool valid_pkg(const std::string& p) {
@@ -1419,7 +1468,7 @@ void sync_loop_tick(JNIEnv* env) {
                         "\",\"ts\":" + std::to_string(ts) +
                         ",\"rnd\":\"" + rnd + "\"}";
     std::string envB64;
-    if (!arc::arcsec::seal_msg("req", st.installation_id, nonce, inner, envB64)) {
+    if (!arc::arcsec::seal_msg(XOR("req"), st.installation_id, nonce, inner, envB64)) {
         ArcLog("CHECK_FAIL", "seal failed");
         return;
     }
@@ -1445,7 +1494,7 @@ void sync_loop_tick(JNIEnv* env) {
         return;
     }
     std::string rplain;
-    if (!arc::arcsec::open_msg("resp", st.installation_id, pb->s, rplain)) {
+    if (!arc::arcsec::open_msg(XOR("resp"), st.installation_id, pb->s, rplain)) {
         ArcLog("CHECK_FAIL", "secure envelope rejected (tamper/stale key)");
         return;
     }
@@ -1474,6 +1523,7 @@ void sync_loop_tick(JNIEnv* env) {
 
     if (!found || !enabled) {
         ArcLog("CHECK", found ? "device found; app missing/disabled" : "device not registered");
+        if (found) arc_show_toast_off(env);   // registered device but user/server OFF: toast
         if (st.hook_enabled || !st.last_url.empty()) {        // clear previous config
             arcstate::set_hook(st, "", "", false);
             arcstate::save_state(stateFile.c_str(), st);

@@ -252,7 +252,7 @@ async function countUsers(env, tenantId) {
 // ============================================================================
 // AUTO-RUN SQL (schema bootstrap; stale-DB safe, idempotent, data-preserving)
 // ============================================================================
-const SCHEMA_VERSION = '4';
+const SCHEMA_VERSION = '5';
 
 const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS tenants (
@@ -263,7 +263,8 @@ const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, tenant_id TEXT, username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('professor','user')),
-    active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    active INTEGER NOT NULL DEFAULT 1, is_enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id)',
   `CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
@@ -321,9 +322,16 @@ async function ensureSchema(env) {
   if (version === SCHEMA_VERSION) { gSchemaReady = true; return; }
 
   if (version === '2') {
-    // v2 -> v3 (in-place, data preserved): tenants.is_default column + stamp
+    // v2 -> v5 (in-place, data preserved): tenants.is_default + users.is_enabled + stamp
     try {
       await env.DB.prepare('ALTER TABLE tenants ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0').all();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message || e))) {
+        throw new Error('V2_MIGRATION: ' + String(e && e.message || e));
+      }
+    }
+    try {
+      await env.DB.prepare('ALTER TABLE users ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').all();
     } catch (e) {
       if (!/duplicate column/i.test(String(e && e.message || e))) {
         throw new Error('V2_MIGRATION: ' + String(e && e.message || e));
@@ -340,13 +348,34 @@ async function ensureSchema(env) {
   }
 
   if (version === '3') {
-    // v3 -> v4: professor tenant professor-only (limit 1, never default-marked)
+    // v3 -> v5: professor tenant normalization + users.is_enabled + stamp
+    try {
+      await env.DB.prepare('ALTER TABLE users ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').all();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message || e))) {
+        throw new Error('V3_MIGRATION: ' + String(e && e.message || e));
+      }
+    }
     await env.DB.batch([
       env.DB.prepare("UPDATE tenants SET register_limit = 1 WHERE name = 'Professor (system)' AND register_limit > 1"),
       env.DB.prepare("UPDATE tenants SET is_default = 0 WHERE name = 'Professor (system)' AND is_default = 1"),
         env.DB.prepare("UPDATE tenants SET read_only = 1 WHERE name = 'Professor (system)' AND read_only = 0"),
       env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION),
     ]);
+    gSchemaReady = true;
+    return;
+  }
+
+  if (version === '4') {
+    // v4 -> v5: per-user lib kill switch column + stamp
+    try {
+      await env.DB.prepare('ALTER TABLE users ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').all();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message || e))) {
+        throw new Error('V4_MIGRATION: ' + String(e && e.message || e));
+      }
+    }
+    await env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION).run();
     gSchemaReady = true;
     return;
   }
@@ -359,6 +388,13 @@ async function ensureSchema(env) {
       probeOk = r && typeof r.ok === 'number';
     } catch { probeOk = false; }
     if (probeOk) {
+      try {
+        await env.DB.prepare('ALTER TABLE users ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').all();
+      } catch (e) {
+        if (!/duplicate column/i.test(String(e && e.message || e))) {
+          throw new Error('PROBE_MIGRATION: ' + String(e && e.message || e));
+        }
+      }
       await env.DB.batch([
         env.DB.prepare("UPDATE tenants SET register_limit = 1 WHERE name = 'Professor (system)' AND register_limit > 1"),
         env.DB.prepare("UPDATE tenants SET is_default = 0 WHERE name = 'Professor (system)' AND is_default = 1"),
@@ -571,6 +607,16 @@ async function deviceCheck(request, env) {
     const foundR = !!(dev && dev.user_id);
     if (!foundR) {
       return { found: false, enabled: false, reason: 'device-not-registered' };
+    }
+    // global kill switch: server OFF => sab registered devices enabled:false
+    const kill = await env.DB.prepare(`SELECT v FROM worker_meta WHERE k = 'lib_off'`).first();
+    if (kill && kill.v === '1') {
+      return { found: true, enabled: false, reason: 'server-off' };
+    }
+    // per-user kill: professor ne user OFF kiya => uska lib band
+    const ur = await env.DB.prepare(`SELECT is_enabled FROM users WHERE id = ?`).bind(dev.user_id).first();
+    if (!ur || ur.is_enabled === 0) {
+      return { found: true, enabled: false, reason: 'user-off' };
     }
 
     const update = env.DB.prepare(
@@ -903,6 +949,7 @@ async function profRoutes(request, env, me, method, path) {
 
   if (path === '/api/v1/prof/users' && method === 'GET') return profUsers(env);
   if (path.startsWith('/api/v1/prof/users/')) return profUserItem(request, env, me, method, path);
+  if (path === '/api/v1/prof/lib-off' && method === 'POST') return profLibOff(request, env, me);
   if (path === '/api/v1/prof/audit' && method === 'GET') return profAudit(env);
   if (path === '/api/v1/prof/devices' && method === 'GET') return profDevices(env);
   if (path === '/api/v1/prof/apps' && method === 'GET') return profApps(env);
@@ -1049,13 +1096,24 @@ async function profTenantItem(request, env, me, method, path) {
 
 async function profUsers(env) {
   const rows = await env.DB.prepare(
-    `SELECT u.id, u.username, u.role, u.active, u.created_at,
+    `SELECT u.id, u.username, u.role, u.active, u.is_enabled, u.created_at,
             t.name AS tenant_name, t.code AS tenant_code,
             (SELECT COUNT(*) FROM apps a WHERE a.user_id = u.id) AS apps_count,
             (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS devices_count
      FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id
      ORDER BY u.created_at DESC`).all();
-  return okResp({ items: rows.results || [] });
+  const meta = await env.DB.prepare(`SELECT v FROM worker_meta WHERE k = 'lib_off'`).first();
+  return okResp({ items: rows.results || [], lib_off: !!(meta && meta.v === '1') });
+}
+
+// global lib kill switch (server OFF): sab users ke checks enabled:false
+async function profLibOff(request, env, me) {
+  const row = await env.DB.prepare(`SELECT v FROM worker_meta WHERE k = 'lib_off'`).first();
+  const on = !!(row && row.v === '1');           // currently switched OFF?
+  await env.DB.prepare(`INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('lib_off', ?)`)
+    .bind(on ? '0' : '1').run();
+  await logAudit(env, null, me.id, on ? 'server_lib_on' : 'server_lib_off', 'success', 'global kill switch');
+  return okResp({ lib_off: on ? 0 : 1 });
 }
 
 // professor: manage one user (/api/v1/prof/users/:id[...])
@@ -1065,6 +1123,19 @@ async function profUserItem(request, env, me, method, path) {
   let uid = rest;
   const di = rest.indexOf('/');
   if (di > 0) { uid = rest.slice(0, di); sub = rest.slice(di + 1); }
+
+  if (method === 'POST' && sub === 'enabled') {
+    // per-user lib kill: OFF => user ka lib /api/v1/check pe enabled:false milega
+    const u = await env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(uid).first();
+    if (!u || u.role === 'professor') return errResp(404, 'USER_NOT_FOUND', 'User not found.');
+    const on = u.is_enabled ? 0 : 1;
+    const stmts = [env.DB.prepare(`UPDATE users SET is_enabled = ?, updated_at = ? WHERE id = ?`)
+      .bind(on, isoNow(), uid)];
+    if (!on) stmts.push(env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(uid));
+    await env.DB.batch(stmts);
+    await logAudit(env, u.tenant_id, me.id, on ? 'user_on' : 'user_off', 'success', u.username);
+    return okResp({ is_enabled: on });
+  }
 
   if (method === 'PATCH' && sub === 'password') {
     const u = await env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(uid).first();
@@ -1306,6 +1377,7 @@ a{ color:var(--blue); text-decoration:none; }
 .mini-btn:active{ transform:scale(.94); }
 .mini-btn.warn{ background:var(--warn-soft); color:var(--warn); }
 .mini-btn.bad{ background:var(--bad-soft); color:var(--bad); }
+.mini-btn.pk{ background:var(--ok-soft); color:var(--ok); }
 .mono{ font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; }
 .code-box{ display:flex; align-items:center; gap:10px; background:var(--blue-soft);
   border:1.5px dashed var(--blue-200); border-radius:14px; padding:12px 14px; }
@@ -1893,14 +1965,19 @@ async function loadUsers() {
   viewRoot(skeletonBlock(3));
   try {
     var j = await api('/api/v1/prof/users');
-    var rows = '<div class="card"><div class="card-title">All users <span style="flex:1"></span>' + chip(j.items.length + ' total', 'chip-blue-solid') + '</div></div>' +
+    var rows = '<div class="card"><div class="card-title">All users <span style="flex:1"></span>' +
+      '<button class="mini-btn ' + (j.lib_off ? 'pk' : 'bad') + '" data-act="lib-off">' + (j.lib_off ? 'Server ON' : 'Server OFF') + '</button>' +
+      '<span style="width:8px"></span>' + chip(j.items.length + ' total', 'chip-blue-solid') + '</div></div>' +
+      (j.lib_off ? '<div class="card" style="border-color:var(--bad-soft)">' + chip('&#9888; SERVER OFF hai &#8212; sab users ke libs band', 'chip-red') + '</div>' : '') +
       '<div class="rows">' + (j.items.length ? j.items.map(function (u) {
+        var off = u.is_enabled === 0;
         return '<div class="row"><div class="row-main">' +
-          '<div class="row-title">' + esc(u.username) + (u.role === 'professor' ? ' ' + chip('professor', 'chip-blue-solid') : '') + '</div>' +
+          '<div class="row-title">' + esc(u.username) + (u.role === 'professor' ? ' ' + chip('professor', 'chip-blue-solid') : '') + (off ? ' ' + chip('OFF', 'chip-red') : '') + '</div>' +
           '<div class="row-sub">' + esc(u.tenant_name || 'no tenant') + (u.tenant_code ? ' (' + esc(u.tenant_code) + ')' : '') + '</div>' +
           '<div class="row-sub ist">joined ' + esc(fmtIST(u.created_at)) + '</div></div>' +
           '<div class="row-actions">' + chip(u.apps_count + ' apps', 'chip-slate') + chip(u.devices_count + ' dev', 'chip-slate') +
           (u.role === 'professor' ? '' :
+            '<button class="mini-btn ' + (off ? 'pk' : 'bad') + '" data-act="user-off" data-id="' + esc(u.id) + '" data-name="' + esc(u.username) + '">' + (off ? 'ON' : 'OFF') + '</button>' +
             '<button class="mini-btn" data-act="user-resetpw" data-id="' + esc(u.id) + '" data-username="' + esc(u.username) + '">Reset</button>' +
             '<button class="mini-btn bad" data-act="user-del" data-id="' + esc(u.id) + '">Del</button>') +
           '</div></div>';
@@ -2131,6 +2208,21 @@ document.addEventListener('click', function (e) {
         catch (j) { toast(j.message || 'Failed', 'err'); }
       }); break;
     case 'user-resetpw': resetPwModal(id, el.getAttribute('data-username') || ''); break;
+    case 'user-off': (async function () {
+      var nm = el.getAttribute('data-name') || 'user';
+      try {
+        var j = await api('/api/v1/prof/users/' + encodeURIComponent(id) + '/enabled', { method: 'POST' });
+        toast(j.is_enabled ? nm + ' — lib ON' : nm + ' — lib OFF kar diya', 'ok');
+        await loadUsers();
+      } catch (j) { toast(j.message || 'Failed', 'err'); }
+    })(); break;
+    case 'lib-off': (async function () {
+      try {
+        var j = await api('/api/v1/prof/lib-off', { method: 'POST' });
+        toast(j.lib_off ? 'SERVER OFF — sab libs ab band' : 'Server ON — libs phir chalenge', j.lib_off ? 'err' : 'ok');
+        await loadUsers();
+      } catch (j) { toast(j.message || 'Failed', 'err'); }
+    })(); break;
     case 'user-del':
       confirmModal('Delete user?', 'User ka account, apps aur devices hata diye jaayenge.', 'Delete user', true, async function () {
         try { await api('/api/v1/prof/users/' + encodeURIComponent(id), { method: 'DELETE' }); toast('User deleted', 'ok'); await loadUsers(); }
