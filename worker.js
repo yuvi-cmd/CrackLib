@@ -468,54 +468,154 @@ async function defaultTenantInfo(request, env) {
   return okResp({ code: row.code, name: row.name });
 }
 
+// ---------------------------------------------------------------------------
+// ARCSEC: encrypted transport for /api/v1/check (.so side AES-256-GCM + HKDF).
+// envelope (b64url): 0x01 | nonce(12) | ct | tag(16); AAD = installation_id.
+//   key = HKDF-SHA256(master, salt="arcsec/v1/<ctx>|<id>", info=<nonce>, 32B)
+//   inner req  JSON: {installation_id, package_name, ts, rnd(8hex)}
+//   inner resp JSON: {found, enabled, replace_url, lib_name, ts, rnd}
+// Replay/stale rejected server-side (ts window + per-id monotonic map).
+// Rotate ARCSEC_MASTER together with the .so build.
+// ---------------------------------------------------------------------------
+const ARCSEC_MASTER = 'ARCSEC-KEY-2026-11|9f3b1d7a6c2a4e8f9b1f8d4e2a6c5b7d|Wq8Tz4KmR';
+const ARC_SEC_FRESH_S = 120;
+const ARC_SEC_LAST = new Map();   // id -> { ts, rnd } — monotonic replay guard (per isolate)
+
+function arcB64uEnc(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; ++i) s += String.fromCharCode(u8[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function arcB64uDec(s) {
+  let t = String(s).replace(/-/g, '+').replace(/_/g, '/');
+  if (t.indexOf('=') !== -1) return null;             // canonical (no padding)
+  while (t.length % 4 !== 0) t += '=';
+  let raw;
+  try { raw = atob(t); } catch { return null; }
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; ++i) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function arcDeriveKey(ctx, idStr, nonce12) {
+  const enc = new TextEncoder();
+  const mk = await crypto.subtle.importKey(
+    'raw', enc.encode(ARCSEC_MASTER), 'HKDF', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({
+    name: 'HKDF', hash: 'SHA-256',
+    salt: enc.encode('arcsec/v1/' + ctx + '|' + idStr),
+    info: nonce12,
+  }, mk, 256);
+  return crypto.subtle.importKey('raw', bits, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+const arcEnc = new TextEncoder();
+
 async function deviceCheck(request, env) {
   if (!rateLimit('check', reqIp(request), 240, 60000)) {
     return errResp(429, 'RATE_LIMITED', 'Too many requests.');
   }
   const b = await readJson(request);
-  if (!b) return jResp(200, { success: true, found: false, enabled: false, reason: 'malformed_body' });
+  if (!b || typeof b.p !== 'string' || typeof b.d !== 'string' || !UUID_RE.test(b.d)) {
+    return errResp(400, 'ARCSEC_REJECT', 'Secure envelope required.');
+  }
+  const aad = arcEnc.encode(b.d);
 
-  const uuid = normalizeUuid(b.installation_id);
-  const pkg = normalizePkg(b.package_name);
+  // ---- decrypt request envelope ----
+  let env8;
+  try {
+    const raw = arcB64uDec(b.p);
+    if (!raw || raw.length < 29 || raw[0] !== 1) throw new Error('ver');
+    const nonce = raw.slice(1, 13);
+    const ct = raw.slice(13);
+    const key = await arcDeriveKey('req', b.d, nonce);
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: nonce, additionalData: aad }, key, ct);
+    env8 = JSON.parse(new TextDecoder().decode(plain));
+  } catch (e) {
+    return errResp(400, 'ARCSEC_REJECT', 'Envelope undecryptable.');
+  }
+  if (!env8 || env8.installation_id !== b.d) {
+    return errResp(400, 'ARCSEC_REJECT', 'Binding failed.');
+  }
+
+  const uuid = normalizeUuid(env8.installation_id);
+  const pkg = normalizePkg(env8.package_name);
   if (!UUID_RE.test(uuid) || !PKG_RE.test(pkg)) {
     return jResp(200, { success: true, found: false, enabled: false, reason: 'invalid_input' });
   }
 
-  const dev = await env.DB.prepare(`SELECT * FROM devices WHERE installation_id = ?`)
-    .bind(uuid).first();
-
-  if (!dev || !dev.user_id) {
-    return jResp(200, { success: true, found: false, enabled: false, reason: 'device-not-registered' });
+  // ---- freshness + replay guard ----
+  const nowSec = Math.floor(Date.now() / 1000);
+  const ts = Number(env8.ts);
+  if (!Number.isFinite(ts) || Math.abs(nowSec - ts) > ARC_SEC_FRESH_S) {
+    return errResp(400, 'STALE_TS', 'Request window expired.');
   }
-
-  const update = env.DB.prepare(
-    `UPDATE devices SET status = 'active', last_pkg = ?, updated_at = ? WHERE id = ?`);
-
-  const app = await env.DB.prepare(
-    `SELECT * FROM apps WHERE user_id = ? AND pkg_name = ? AND is_enabled = 1`)
-    .bind(dev.user_id, pkg).first();
-
-  if (!app) {
-    if (dev.last_pkg !== pkg) {
-      await update.bind(pkg, isoNow(), dev.id).run();
-      await logAudit(env, dev.tenant_id, dev.user_id, 'device_check', 'info', 'no app matched: ' + pkg);
+  const rnd = String(env8.rnd || '');
+  if (!/^[0-9a-f]{8}$/.test(rnd)) return errResp(400, 'ARCSEC_REJECT', 'Bad nonce field.');
+  const seen = ARC_SEC_LAST.get(uuid);
+  if (seen && (ts < seen.ts || (ts === seen.ts && rnd === seen.rnd))) {
+    return errResp(409, 'REPLAY', 'Replayed check request.');
+  }
+  ARC_SEC_LAST.set(uuid, { ts, rnd });
+  if (ARC_SEC_LAST.size > 10000) {
+    for (const k of ARC_SEC_LAST) {
+      if (ARC_SEC_LAST.size <= 8000) break;
+      ARC_SEC_LAST.delete(k[0]);
     }
-    return jResp(200, { success: true, found: true, enabled: false, reason: 'no-app-match' });
   }
 
-  // throttle last-seen write (15 min)
-  const last = Date.parse(dev.updated_at) || 0;
-  if (dev.last_pkg !== pkg || (Date.now() - last) > 15 * 60 * 1000) {
-    await update.bind(pkg, isoNow(), dev.id).run();
-  }
+  // ---- device/app resolution (unchanged logic) ----
+  const respond = async () => {
+    const dev = await env.DB.prepare(`SELECT * FROM devices WHERE installation_id = ?`)
+      .bind(uuid).first();
 
-  return jResp(200, {
-    success: true,
-    found: true,
-    enabled: true,
-    replace_url: app.replace_url,
-    lib_name: app.lib_name || '',
-  });
+    const foundR = !!(dev && dev.user_id);
+    if (!foundR) {
+      return { found: false, enabled: false, reason: 'device-not-registered' };
+    }
+
+    const update = env.DB.prepare(
+      `UPDATE devices SET status = 'active', last_pkg = ?, updated_at = ? WHERE id = ?`);
+
+    const app = await env.DB.prepare(
+      `SELECT * FROM apps WHERE user_id = ? AND pkg_name = ? AND is_enabled = 1`)
+      .bind(dev.user_id, pkg).first();
+
+    if (!app) {
+      if (dev.last_pkg !== pkg) {
+        await update.bind(pkg, isoNow(), dev.id).run();
+        await logAudit(env, dev.tenant_id, dev.user_id, 'device_check', 'info', 'no app matched: ' + pkg);
+      }
+      return { found: true, enabled: false, reason: 'no-app-match' };
+    }
+
+    // throttle last-seen write (15 min)
+    const lastAt = Date.parse(dev.updated_at) || 0;
+    if (dev.last_pkg !== pkg || (Date.now() - lastAt) > 15 * 60 * 1000) {
+      await update.bind(pkg, isoNow(), dev.id).run();
+    }
+    return { found: true, enabled: true, replace_url: app.replace_url, lib_name: app.lib_name || '' };
+  };
+
+  const inner = await respond();
+
+  // ---- encrypt response envelope (fresh nonce, binds ts + rnd echo) ----
+  const rn = crypto.getRandomValues(new Uint8Array(12));
+  const rKey = await arcDeriveKey('resp', b.d, rn);
+  const rPlain = arcEnc.encode(JSON.stringify({
+    found: !!inner.found,
+    enabled: !!inner.enabled,
+    replace_url: inner.replace_url || '',
+    lib_name: inner.lib_name || '',
+    ts: ts,
+    rnd: rnd,
+  }));
+  const rCt = new Uint8Array(await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: rn, additionalData: aad }, rKey, rPlain));
+  const payload = new Uint8Array(1 + 12 + rCt.length);
+  payload[0] = 1;
+  payload.set(rn, 1);
+  payload.set(rCt, 13);
+  return jResp(200, { p: arcB64uEnc(payload) });
 }
 
 // ---------------------------------------------------------------------------

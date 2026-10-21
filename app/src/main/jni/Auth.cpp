@@ -201,6 +201,314 @@ bool const_time_eq(const std::string& a, const std::string& b) {
   return r == 0;
 }
 
+// ---------------------------------------------------------------------------
+// arcsec — encrypted .so <-> panel transport (AES-256-GCM AEAD + HKDF-SHA256).
+namespace arcsec {
+//
+//   masterSecret (shared const, rotate together with worker):
+//       ARCSEC-KEY-2026-11|9f3b1d7a6c2a4e8f9b1f8d4e2a6c5b7d|Wq8Tz4KmR
+//   key = HKDF-SHA256(master, salt="arcsec/v1/<ctx>|<installation_id>", info=<12B nonce>, 32B)
+//   envelope (b64url): 0x01 | nonce(12) | ct | tag(16)
+//  AAD: installation_id bytes -> id substitution impossible.
+//   inner req  JSON: {"installation_id","package_name","ts","rnd"}
+//   inner resp JSON: {"found","enabled","replace_url","lib_name","ts","rnd"}
+// Replay: dstaints worker-side ts freshness + rnd echo; native re-verifies.
+// ---------------------------------------------------------------------------
+const char ARCSEC_MASTER[] = "ARCSEC-KEY-2026-11|9f3b1d7a6c2a4e8f9b1f8d4e2a6c5b7d|Wq8Tz4KmR";
+
+const uint8_t ARCSEC_SBOX[256] = {
+  0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+  0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+  0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+  0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+  0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+  0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+  0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+  0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+  0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+  0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+  0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+  0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+  0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+  0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+  0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+  0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16};
+
+void arcsec_sub_bytes(uint8_t s[16]) {
+  for (int i = 0; i < 16; ++i) s[i] = ARCSEC_SBOX[s[i]];
+}
+void arcsec_shift_rows(uint8_t s[16]) {
+  uint8_t t;
+  t = s[1];  s[1] = s[5];  s[5] = s[9];   s[9] = s[13]; s[13] = t;
+  t = s[2];  s[2] = s[10]; s[10] = t;
+  t = s[6];  s[6] = s[14]; s[14] = t;
+  t = s[3];  s[3] = s[15]; s[15] = s[11]; s[11] = s[7]; s[7] = t;
+}
+uint8_t arcsec_xtime(uint8_t x) {
+  return (uint8_t)((x << 1) ^ ((x >> 7) * 0x1b));
+}
+void arcsec_mix_columns(uint8_t s[16]) {
+  for (int c = 0; c < 4; ++c) {
+    uint8_t* p = s + 4 * c;
+    uint8_t a0 = p[0], a1 = p[1], a2 = p[2], a3 = p[3];
+    uint8_t x01 = arcsec_xtime(a0), x02 = arcsec_xtime(a1);
+    uint8_t x03 = arcsec_xtime(a2), x04 = arcsec_xtime(a3);
+    p[0] = (uint8_t)(x01 ^ (a1 ^ x02) ^ a2 ^ a3);
+    p[1] = (uint8_t)(a0 ^ x02 ^ (a2 ^ x03) ^ a3);
+    p[2] = (uint8_t)(a0 ^ a1 ^ x03 ^ (a3 ^ x04));
+    p[3] = (uint8_t)((a0 ^ x01) ^ a1 ^ a2 ^ x04);
+  }
+}
+void arcsec_add_round_key(uint8_t s[16], const uint8_t* rk) {
+  for (int i = 0; i < 16; ++i) s[i] ^= rk[i];
+}
+void arcsec_expand_key(const uint8_t key[32], uint8_t rk[240]) {
+  static const uint8_t RCON[10] = {0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36};
+  memcpy(rk, key, 32);
+  for (int i = 32; i < 240; i += 4) {
+    uint8_t t[4] = { rk[i - 4], rk[i - 3], rk[i - 2], rk[i - 1] };
+    if (i % 32 == 0) {                     // SubWord(RotWord) ^ Rcon
+      uint8_t f = t[0];
+      t[0] = ARCSEC_SBOX[t[1]];
+      t[1] = ARCSEC_SBOX[t[2]];
+      t[2] = ARCSEC_SBOX[t[3]];
+      t[3] = ARCSEC_SBOX[f];
+      t[0] ^= RCON[(i / 32) - 1];
+    } else if (i % 32 == 16) {             // AES-256 extra SubWord
+      for (int k = 0; k < 4; ++k) t[k] = ARCSEC_SBOX[t[k]];
+    }
+    rk[i]     = (uint8_t)(rk[i - 32] ^ t[0]);
+    rk[i + 1] = (uint8_t)(rk[i - 31] ^ t[1]);
+    rk[i + 2] = (uint8_t)(rk[i - 30] ^ t[2]);
+    rk[i + 3] = (uint8_t)(rk[i - 29] ^ t[3]);
+  }
+}
+void arcsec_ecb_block(const uint8_t rk[240], const uint8_t in[16], uint8_t out[16]) {
+  uint8_t s[16];
+  memcpy(s, in, 16);
+  arcsec_add_round_key(s, rk);
+  for (int r = 1; r < 14; ++r) {
+    arcsec_sub_bytes(s);
+    arcsec_shift_rows(s);
+    arcsec_mix_columns(s);
+    arcsec_add_round_key(s, rk + 16 * r);
+  }
+  arcsec_sub_bytes(s);
+  arcsec_shift_rows(s);
+  arcsec_add_round_key(s, rk + 224);
+  memcpy(out, s, 16);
+}
+// ---- GHASH (bit method; small payloads, correctness-first) --------------
+void arcsec_gf128_mul(const uint8_t a[16], const uint8_t b[16], uint8_t out[16]) {
+  uint8_t X[16] = {0};
+  uint8_t V[16];
+  memcpy(V, b, 16);
+  for (int i = 0; i < 128; ++i) {
+    if ((a[i >> 3] >> (7 - (i & 7))) & 1) {
+      for (int j = 0; j < 16; ++j) X[j] ^= V[j];
+    }
+    uint8_t msb = (uint8_t)(V[0] & 0x80);
+    for (int j = 15; j > 0; --j) V[j] = (uint8_t)((V[j] >> 1) | ((V[j - 1] & 1) << 7));
+    V[0] >>= 1;
+    if (msb) V[15] ^= 0xe1;
+  }
+  memcpy(out, X, 16);
+}
+void arcsec_ghash(const uint8_t H[16],
+                  const uint8_t* aad, size_t alen,
+                  const uint8_t* ct, size_t clen,
+                  uint8_t out[16]) {
+  uint8_t Y[16] = {0};
+  uint8_t blk[16];
+  size_t i = 0;
+  while (i < alen) {
+    size_t n = (alen - i) > 16 ? 16 : (alen - i);
+    memcpy(blk, aad + i, n);
+    for (size_t k = n; k < 16; ++k) blk[k] = 0;
+    for (int k = 0; k < 16; ++k) Y[k] ^= blk[k];
+    arcsec_gf128_mul(Y, H, Y);
+    i += n;
+  }
+  i = 0;
+  while (i < clen) {
+    size_t n = (clen - i) > 16 ? 16 : (clen - i);
+    memcpy(blk, ct + i, n);
+    for (size_t k = n; k < 16; ++k) blk[k] = 0;
+    for (int k = 0; k < 16; ++k) Y[k] ^= blk[k];
+    arcsec_gf128_mul(Y, H, Y);
+    i += n;
+  }
+  uint64_t la = (uint64_t)alen * 8, lc = (uint64_t)clen * 8;
+  for (int b = 0; b < 8; ++b) blk[b]     = (uint8_t)(la >> (56 - 8 * b));
+  for (int b = 0; b < 8; ++b) blk[8 + b] = (uint8_t)(lc >> (56 - 8 * b));
+  for (int k = 0; k < 16; ++k) Y[k] ^= blk[k];
+  arcsec_gf128_mul(Y, H, Y);
+  memcpy(out, Y, 16);
+}
+void arcsec_inc32(uint8_t b[16]) {
+  for (int i = 15; i >= 12; --i) {
+    if (++b[i]) break;
+  }
+}
+// ct+tag must be preallocated: ctOut(len=plen), tag[16]
+void arcsec_aead_encrypt(const uint8_t key[32], const uint8_t nonce[12],
+                         const uint8_t* aad, size_t alen,
+                         const uint8_t* plain, size_t plen,
+                         uint8_t* ctOut, uint8_t tag[16]) {
+  uint8_t rk[240];
+  arcsec_expand_key(key, rk);
+  uint8_t H[16] = {0};
+  arcsec_ecb_block(rk, H, H);
+  uint8_t J0[16];
+  memcpy(J0, nonce, 12);
+  J0[12] = 0; J0[13] = 0; J0[14] = 0; J0[15] = 1;
+  uint8_t EJ0[16];
+  arcsec_ecb_block(rk, J0, EJ0);
+  // CTR for data starts at inc32(J0)
+  uint8_t CTR[16];
+  memcpy(CTR, J0, 16);
+  for (size_t off = 0; off < plen; off += 16) {
+    arcsec_inc32(CTR);
+    uint8_t ks[16];
+    arcsec_ecb_block(rk, CTR, ks);
+    size_t n = (plen - off) > 16 ? 16 : (plen - off);
+    for (size_t k = 0; k < n; ++k) ctOut[off + k] = (uint8_t)(plain[off + k] ^ ks[k]);
+  }
+  arcsec_ghash(H, aad, alen, ctOut, plen, tag);
+  for (int i = 0; i < 16; ++i) tag[i] ^= EJ0[i];
+}
+// returns false on tamper/decrypt failure
+bool arcsec_aead_decrypt(const uint8_t key[32], const uint8_t nonce[12],
+                         const uint8_t* aad, size_t alen,
+                         const uint8_t* ct, size_t clen,
+                         uint8_t* plainOut, const uint8_t tagIn[16]) {
+  uint8_t rk[240];
+  arcsec_expand_key(key, rk);
+  uint8_t H[16] = {0};
+  arcsec_ecb_block(rk, H, H);
+  uint8_t J0[16];
+  memcpy(J0, nonce, 12);
+  J0[12] = 0; J0[13] = 0; J0[14] = 0; J0[15] = 1;
+  uint8_t EJ0[16];
+  arcsec_ecb_block(rk, J0, EJ0);
+  uint8_t myTag[16];
+  arcsec_ghash(H, aad, alen, ct, clen, myTag);
+  for (int i = 0; i < 16; ++i) myTag[i] ^= EJ0[i];
+  if (!arc::const_time_eq(std::string((const char*)myTag, 16),
+                          std::string((const char*)tagIn, 16))) return false;
+  uint8_t CTR[16];
+  memcpy(CTR, J0, 16);
+  for (size_t off = 0; off < clen; off += 16) {
+    arcsec_inc32(CTR);
+    uint8_t ks[16];
+    arcsec_ecb_block(rk, CTR, ks);
+    size_t n = (clen - off) > 16 ? 16 : (clen - off);
+    for (size_t k = 0; k < n; ++k) plainOut[off + k] = (uint8_t)(ct[off + k] ^ ks[k]);
+  }
+  return true;
+}
+// ---- HKDF-SHA256 (extract+1-block expand) ------------------------------
+void arcsec_hkdf(const std::string& master, const char* ctx,
+                 const std::string& idHex, const uint8_t nonce[12],
+                 uint8_t out[32]) {
+  // RFC 5869: PRK = HMAC(salt, IKM); expand: T1 = HMAC(PRK, info || 0x01)
+  std::string salt = std::string("arcsec/v1/") + ctx + "|" + idHex;
+  uint8_t prk[32];
+  arc::hmac_sha256((const uint8_t*)salt.data(), salt.size(),
+                   (const uint8_t*)ARCSEC_MASTER, strlen(ARCSEC_MASTER), prk);
+  std::string info((const char*)nonce, 12);
+  info.push_back((char)0x01);
+  arc::hmac_sha256(prk, 32, (const uint8_t*)info.data(), info.size(), out);
+}
+// ---- b64url (no padding) ------------------------------------------------
+const char* ARCSEC_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+std::string arcsec_b64url_enc(const std::string& raw) {
+  std::string out;
+  size_t i = 0;
+  for (; i + 2 < raw.size(); i += 3) {
+    uint32_t v = ((uint8_t)raw[i] << 16) | ((uint8_t)raw[i + 1] << 8) | (uint8_t)raw[i + 2];
+    out.push_back(ARCSEC_B64[(v >> 18) & 63]);
+    out.push_back(ARCSEC_B64[(v >> 12) & 63]);
+    out.push_back(ARCSEC_B64[(v >> 6) & 63]);
+    out.push_back(ARCSEC_B64[v & 63]);
+  }
+  if (i + 1 == raw.size()) {
+    uint32_t v = (uint8_t)raw[i] << 16;
+    out.push_back(ARCSEC_B64[(v >> 18) & 63]);
+    out.push_back(ARCSEC_B64[(v >> 12) & 63]);
+  } else if (i + 2 == raw.size()) {
+    uint32_t v = ((uint8_t)raw[i] << 16) | ((uint8_t)raw[i + 1] << 8);
+    out.push_back(ARCSEC_B64[(v >> 18) & 63]);
+    out.push_back(ARCSEC_B64[(v >> 12) & 63]);
+    out.push_back(ARCSEC_B64[(v >> 6) & 63]);
+  }
+  return out;
+}
+static int arcsec_b64val(char c) {
+  const char* p = strchr(ARCSEC_B64, c);
+  if (!p || c == 0) return -1;
+  return (int)(p - ARCSEC_B64);
+}
+bool arcsec_b64url_dec(const std::string& s, std::string& out) {
+  if (s.find('=') != std::string::npos) return false;   // canonical no-pad only
+  out.clear();
+  uint32_t acc = 0;
+  int bits = 0;
+  for (size_t i = 0; i < s.size(); ++i) {
+    int v = arcsec_b64val(s[i]);
+    if (v < 0) return false;
+    acc = (acc << 6) | (uint32_t)v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push_back((char)((acc >> bits) & 0xff));
+    }
+  }
+  if (bits >= 6) return false;                          // leftover must be < 6 bits
+  return true;
+}
+
+// ---- envelope seal/open ------------------------------------------------
+bool seal_msg(const char* ctx, const std::string& id32,
+              const uint8_t nonce[12], const std::string& plain,
+              std::string& outB64) {
+  if (id32.size() != 32) return false;
+  uint8_t key[32];
+  arcsec_hkdf(id32, ctx, id32, nonce, key);
+  std::string ct(plain.size(), '\0');
+  uint8_t tag[16];
+  arcsec_aead_encrypt(key, nonce,
+                      (const uint8_t*)id32.data(), id32.size(),
+                      (const uint8_t*)plain.data(), plain.size(),
+                      (uint8_t*)&ct[0], tag);
+  std::string env;
+  env.push_back((char)0x01);
+  env.append((const char*)nonce, 12);
+  env.append(ct);
+  env.append((const char*)tag, 16);
+  outB64 = arcsec_b64url_enc(env);
+  return true;
+}
+bool open_msg(const char* ctx, const std::string& id32,
+              const std::string& envB64, std::string& outPlain) {
+  if (id32.size() != 32) return false;
+  std::string env;
+  if (!arcsec_b64url_dec(envB64, env) || env.size() < 29 || (unsigned char)env[0] != 0x01) return false;
+  const uint8_t* nonce = (const uint8_t*)env.data() + 1;
+  const uint8_t* ct = (const uint8_t*)env.data() + 13;
+  size_t clen = env.size() - 13 - 16;                   // last 16 = tag
+  if (clen <= 0) return false;
+  const uint8_t* tag = (const uint8_t*)env.data() + 13 + clen;
+  uint8_t key[32];
+  arcsec_hkdf(id32, ctx, id32, nonce, key);
+  outPlain.assign(clen, '\0');
+  return arcsec_aead_decrypt(key, nonce,
+                             (const uint8_t*)id32.data(), id32.size(),
+                             ct, clen,
+                             (uint8_t*)&outPlain[0], tag);
+}
+}  // namespace arcsec
+
 // ------------------------------ entropy ------------------------------------
 bool random_bytes(uint8_t* buf, size_t n) {
   if (!buf || n == 0) return false;
@@ -1097,8 +1405,26 @@ void sync_loop_tick(JNIEnv* env) {
     }
 
     const std::string& pkg = !g_pkg.empty() ? g_pkg : "com.unknown.app";
-    std::string body = "{\"installation_id\":\"" + st.installation_id +
-                       "\",\"package_name\":\"" + pkg + "\"}";
+
+    // ARCSEC: AES-256-GCM AEAD envelope (see arcsec module top comment)
+    uint64_t ts = (uint64_t)time(nullptr);
+    uint8_t rb[4], nonce[12];
+    if (!arc::random_bytes(rb, 4) || !arc::random_bytes(nonce, 12)) {
+        ArcLog("CHECK_FAIL", "no entropy for secure envelope");
+        return;
+    }
+    std::string rnd = arc::to_hex(rb, 4);
+    std::string inner = "{\"installation_id\":\"" + st.installation_id +
+                        "\",\"package_name\":\"" + pkg +
+                        "\",\"ts\":" + std::to_string(ts) +
+                        ",\"rnd\":\"" + rnd + "\"}";
+    std::string envB64;
+    if (!arc::arcsec::seal_msg("req", st.installation_id, nonce, inner, envB64)) {
+        ArcLog("CHECK_FAIL", "seal failed");
+        return;
+    }
+    std::string body = "{\"p\":\"" + envB64 +
+                       "\",\"d\":\"" + st.installation_id + "\"}";
 
     HttpResult r = http_post(env, base_url_of(mainUrl) + EP_CHECK, body, {});
     if (!r.ok || r.status >= 500) {
@@ -1107,15 +1433,44 @@ void sync_loop_tick(JNIEnv* env) {
     }
 
     arcjson::JValue j;
-    if (!arcjson::parse(r.body.data(), r.body.size(), j)) {
+    if (!arcjson::parse(r.body.data(), r.body.size(), j) || j.t != arcjson::JValue::OBJ) {
         ArcLog("CHECK_FAIL", "unparseable response");
         return;
     }
 
-    bool found = j.boolean("found", false);
-    bool enabled = j.boolean("enabled", false);
-    std::string url = j.str("replace_url");
-    std::string lib = j.str("lib_name");
+    // ARCSEC: decrypt resp envelope {"p": b64} before reading fields
+    const arcjson::JValue* pb = j.find("p");
+    if (!pb || pb->t != arcjson::JValue::STR) {
+        ArcLog("CHECK_FAIL", "response missing secure envelope");
+        return;
+    }
+    std::string rplain;
+    if (!arc::arcsec::open_msg("resp", st.installation_id, pb->s, rplain)) {
+        ArcLog("CHECK_FAIL", "secure envelope rejected (tamper/stale key)");
+        return;
+    }
+    arcjson::JValue rj;
+    if (!arcjson::parse(rplain.data(), rplain.size(), rj) || rj.t != arcjson::JValue::OBJ) {
+        ArcLog("CHECK_FAIL", "bad secure payload");
+        return;
+    }
+
+    // bind response to THIS request: ts equal + rnd echo
+    const arcjson::JValue* tsb = rj.find("ts");
+    const arcjson::JValue* rndb = rj.find("rnd");
+    if (!tsb || tsb->t != arcjson::JValue::NUM || (uint64_t)tsb->num != ts) {
+        ArcLog("CHECK_FAIL", "stale response dropped");
+        return;
+    }
+    if (!rndb || rndb->t != arcjson::JValue::STR || rndb->s != rnd) {
+        ArcLog("CHECK_FAIL", "response not bound to request (rnd)");
+        return;
+    }
+
+    bool found = rj.boolean("found", false);
+    bool enabled = rj.boolean("enabled", false);
+    std::string url = rj.str("replace_url");
+    std::string lib = rj.str("lib_name");
 
     if (!found || !enabled) {
         ArcLog("CHECK", found ? "device found; app missing/disabled" : "device not registered");
