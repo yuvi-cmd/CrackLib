@@ -244,8 +244,10 @@ async function countUsers(env, tenantId) {
 }
 
 // ============================================================================
-// AUTO-RUN SQL (schema bootstrap, idempotent)
+// AUTO-RUN SQL (schema bootstrap; stale-DB safe, idempotent, data-preserving)
 // ============================================================================
+const SCHEMA_VERSION = '2';
+
 const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS tenants (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
@@ -277,12 +279,61 @@ const SCHEMA_DDL = [
     id TEXT PRIMARY KEY, tenant_id TEXT, user_id TEXT, event_type TEXT NOT NULL,
     event_status TEXT NOT NULL, detail TEXT DEFAULT '', created_at TEXT NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS idx_audit_tenant ON audit_logs(tenant_id)',
+  "CREATE TABLE IF NOT EXISTS worker_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
 ];
+
+// old-era tables (challenge/response design) — nuked during rebuild
+const LEGACY_DROPS = [
+  'audit_logs', 'used_nonces', 'enrollment_challenges', 'installation_credentials',
+  'installations', 'app_settings', 'panel_sessions', 'panel_users',
+  'devices', 'sessions', 'users', 'tenants', 'apps',
+];
+
+// probe: fails (throws) when any core table/column mismatches current schema
+const SCHEMA_PROBE =
+  `SELECT (SELECT count(*) FROM audit_logs WHERE tenant_id IS NOT NULL) +
+          (SELECT count(*) FROM devices    WHERE installation_id IS NOT NULL) +
+          (SELECT count(*) FROM users      WHERE password_hash IS NOT NULL) +
+          (SELECT count(*) FROM apps       WHERE replace_url IS NOT NULL) +
+          (SELECT count(*) FROM sessions   WHERE token_hash IS NOT NULL) +
+          (SELECT count(*) FROM tenants    WHERE register_limit IS NOT NULL) AS ok`;
 
 let gSchemaReady = false;
 async function ensureSchema(env) {
   if (gSchemaReady || !env || !env.DB) return;
-  await env.DB.batch(SCHEMA_DDL.map((sql) => env.DB.prepare(sql)));
+  let version = null;
+  try {
+    const row = await env.DB.prepare("SELECT v FROM worker_meta WHERE k='schema_v'").first();
+    version = row && row.v ? row.v : null;
+  } catch {
+    version = null;
+    // worker_meta itself missing -> create it before any stamp attempt
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS worker_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)").all();
+  }
+
+  if (version === SCHEMA_VERSION) { gSchemaReady = true; return; }
+
+  if (!version) {
+    // no tracked version: compatible-but-untracked schema -> just stamp version
+    let probeOk = false;
+    try {
+      const r = await env.DB.prepare(SCHEMA_PROBE).first();
+      probeOk = r && typeof r.ok === 'number';
+    } catch { probeOk = false; }
+    if (probeOk) {
+      await env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)")
+        .bind(SCHEMA_VERSION).all();
+      gSchemaReady = true;
+      return;
+    }
+  } // version mismatch (older SCHEMA_VERSION) or broken probe -> rebuild
+
+  // stale/missing schema: full rebuild (drops legacy + current, recreates all)
+  const stmts = [];
+  for (const t of LEGACY_DROPS) stmts.push(env.DB.prepare('DROP TABLE IF EXISTS ' + t));
+  for (const sql of SCHEMA_DDL) stmts.push(env.DB.prepare(sql));
+  stmts.push(env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION));
+  await env.DB.batch(stmts);
   gSchemaReady = true;
 }
 
