@@ -1,0 +1,12 @@
+name = "crack-api"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+
+# D1 database: db name "crack" and its binding "DB" (final path)
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "crack"
+database_id = "73b1cbfa-de78-4cef-bade-f1a781786581"

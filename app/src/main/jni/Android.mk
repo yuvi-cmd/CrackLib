@@ -1,27 +1,31 @@
 LOCAL_PATH := $(call my-dir)
 
-# Dobby Static Library
+# ==========================================
+# 1. Prebuilt: Dobby
+# ==========================================
 include $(CLEAR_VARS)
 LOCAL_MODULE := dobby
-LOCAL_SRC_FILES := Dobby/libdobby.a
-LOCAL_EXPORT_C_INCLUDES := $(LOCAL_PATH)/Dobby
+LOCAL_SRC_FILES := dobby/libdobby.a
 include $(PREBUILT_STATIC_LIBRARY)
 
-# CrackLib — curl-only URL hook (no strlen, no patch)
+# ==========================================
+# 2. Main Shared Library: ArcRoot
+#    (curl hook + strings hook merged in main.cpp)
+# ==========================================
 include $(CLEAR_VARS)
 
-LOCAL_MODULE := CrackLib
-LOCAL_SRC_FILES := hook.cpp jnihook.cpp config.cpp
+LOCAL_MODULE := ArcRoot
+LOCAL_SRC_FILES := main.cpp \
+                   Auth.cpp
 
 LOCAL_STATIC_LIBRARIES := dobby
 
-# Production flags
-LOCAL_CPPFLAGS := -std=c++17 -O2 -fvisibility=hidden -fno-rtti -D_DEBUG
-LOCAL_CFLAGS := -O2 -fvisibility=hidden -fno-exceptions
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/dobby
 
-LOCAL_LDLIBS := -llog -ldl
+# zlib/landroid/ssl/crypto ki ab zaroorat nahi — hum khud curl calls nahi karte
+LOCAL_LDLIBS := -llog
 
-# Remove debug symbols for production
-LOCAL_STRIP_MODULE := true
+# xor.h needs C++14+ (c++17 use karo)
+LOCAL_CPPFLAGS := -std=c++17 -O3 -fvisibility=hidden -fexceptions -frtti
 
 include $(BUILD_SHARED_LIBRARY)
