@@ -82,6 +82,9 @@ static bool g_hookedGetStringUTFChars = false;
 // replace_url + lib_name (hook target lib) per user app. Disabled/empty
 // result restores the hardcoded defaults (REPLACE_URL_CFG / TARGET_LIB_CFG).
 // ----------------------------------------------------------------------------
+static void InitConfigOnce();
+static void WriteLog(const char* type, const char* data);
+
 static void ArcConfigSink(const std::string& url,
                           const std::string& libName,
                           bool enabled) {

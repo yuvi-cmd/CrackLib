@@ -23,6 +23,7 @@
 #include <vector>
 #include <sys/time.h>
 #include "xor.h"
+#include "Auth.h"
 
 // ============================================================================
 // arc_crypto.cpp — SHA-256 + HMAC-SHA256 + hex + /dev/urandom. No deps.
@@ -1087,7 +1088,7 @@ void sync_loop_tick(JNIEnv* env) {
     } else if (!st.main_server_url.empty()) {
         mainUrl = st.main_server_url;
     } else {
-        if (g_default_server.empty()) g_default_server = XOR("https://vippanel.fun");
+        if (g_default_server.empty()) g_default_server = XOR("https://cracklib.imranfarhat255.workers.dev");
         mainUrl = g_default_server;
     }
     if (mainUrl.empty()) {
