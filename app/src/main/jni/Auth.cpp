@@ -957,8 +957,22 @@ const int CONTEXT_RETRY_MAX  = 15;
 const int CONFIG_CYCLE_SECS  = 1800;   // 30 minutes
 const int HTTP_TIMEOUT_MS    = 45000;
 
-void ArcLog(const char* type, const char* msg) {
+}  // namespace
+
+// ----------------------------------------------------------------------------
+// ArcLog — logcat + Download/logs.txt bridge (main.cpp WriteLog register karta)
+// ----------------------------------------------------------------------------
+static ArcLogFn g_file_log_fn = nullptr;
+
+void ArcSetLogFn(ArcLogFn fn) {
+    g_file_log_fn = fn;
+}
+
+namespace {
+
+static void ArcLog(const char* type, const char* msg) {
     __android_log_print(ANDROID_LOG_INFO, ARC_TAG, "[%s] %s", type, msg ? msg : "");
+    if (g_file_log_fn) g_file_log_fn(type, msg);   // Download/logs.txt bhi
 }
 
 // --------------------------------------------------------------------------
@@ -1441,9 +1455,13 @@ void sync_loop_tick(JNIEnv* env) {
     // Fail hone par agli cycle retry; success ke baad flag → same UUID ka
     // naya serial (1).txt, (2).txt... nahi banta.
     if (st.serial_pub != st.installation_id) {
+        ArcLog("SYNC", "serial export: Download/serial.txt likh raha hun...");
         if (publish_serial_public(env, st.installation_id)) {
+            ArcLog("SYNC", ("serial.txt exported: installation_id=" + st.installation_id).c_str());
             st.serial_pub = st.installation_id;
             arcstate::save_state(stateFile.c_str(), st);
+        } else {
+            ArcLog("SYNC_FAIL", "serial export failed (Downloads me permission/MediaStore) — agli cycle retry");
         }
     }
 

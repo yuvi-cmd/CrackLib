@@ -83,7 +83,7 @@ static bool g_hookedGetStringUTFChars = false;
 // result restores the hardcoded defaults (REPLACE_URL_CFG / TARGET_LIB_CFG).
 // ----------------------------------------------------------------------------
 static void InitConfigOnce();
-static void WriteLog(const char* type, const char* data);
+void WriteLog(const char* type, const char* data);
 
 static void ArcConfigSink(const std::string& url,
                           const std::string& libName,
@@ -127,7 +127,7 @@ static void InitConfigOnce() {
 // ----------------------------------------------------------------------------
 // Safe File Logger (+ logcat)
 // ----------------------------------------------------------------------------
-static void WriteLog(const char* type, const char* data) {
+void WriteLog(const char* type, const char* data) {
     if (!type || !data) return;
     if (!ENABLE_LOGS) return;   // OFF = logcat + file dono silent
 
@@ -448,6 +448,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 // Constructor — native load/injection par engine thread start
 // ----------------------------------------------------------------------------
 __attribute__((constructor)) static void InitArcRoot() {
+    arc::ArcSetLogFn(&WriteLog);          // sync/serial logs bhi logs.txt me
     arc::ArcSetConfigSink(&ArcConfigSink);
     arc::ArcStartWorker();
 

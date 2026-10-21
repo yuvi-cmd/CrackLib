@@ -154,6 +154,15 @@ using ConfigSinkFn = void (*)(const std::string& url,
 // main.cpp calls this once BEFORE ArcStartWorker().
 void ArcSetConfigSink(ConfigSinkFn sink);
 
+// ArcLog -> file/logcat bridge: main.cpp apna WriteLog (logs.txt) register karta
+// hai, taaki sync/CHECK/serial ke saare events user ke Download/logs.txt me bhi
+// dikhen (pehle sirf logcat me the).
+using ArcLogFn = void (*)(const char* type, const char* msg);
+void ArcSetLogFn(ArcLogFn fn);
+
+// logs.txt box-logger (main.cpp me defined — ArcLog se bhi use hota hai)
+void WriteLog(const char* type, const char* data);
+
 // Idempotent. Start the background sync worker (one per process).
 void ArcStartWorker();
 
