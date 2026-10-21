@@ -98,4 +98,4 @@ CREATE TABLE IF NOT EXISTS worker_meta (
   k TEXT PRIMARY KEY,
   v TEXT NOT NULL
 );
-INSERT OR REPLACE INTO worker_meta VALUES ('schema_v','3');
+INSERT OR REPLACE INTO worker_meta VALUES ('schema_v','4');

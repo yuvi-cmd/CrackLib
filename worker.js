@@ -140,7 +140,7 @@ async function ensureProfessor(env) {
     env.DB.prepare(
       `INSERT INTO tenants (id, name, code, register_limit, read_only, is_default, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?)`)
-      .bind(tenantId, 'Professor (system)', tenantCode(), 50, 0, 1, now, now),
+      .bind(tenantId, 'Professor (system)', tenantCode(), 1, 1, 0, now, now),
     env.DB.prepare(
       `INSERT INTO users (id, tenant_id, username, password_hash, role, active, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?)`)
@@ -252,7 +252,7 @@ async function countUsers(env, tenantId) {
 // ============================================================================
 // AUTO-RUN SQL (schema bootstrap; stale-DB safe, idempotent, data-preserving)
 // ============================================================================
-const SCHEMA_VERSION = '3';
+const SCHEMA_VERSION = '4';
 
 const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS tenants (
@@ -330,7 +330,21 @@ async function ensureSchema(env) {
       }
     }
     await env.DB.batch([
-      env.DB.prepare("UPDATE tenants SET is_default = CASE WHEN name='Professor (system)' THEN 1 ELSE 0 END"),
+      env.DB.prepare("UPDATE tenants SET register_limit = 1 WHERE name = 'Professor (system)' AND register_limit > 1"),
+      env.DB.prepare("UPDATE tenants SET is_default = 0 WHERE name = 'Professor (system)' AND is_default = 1"),
+        env.DB.prepare("UPDATE tenants SET read_only = 1 WHERE name = 'Professor (system)' AND read_only = 0"),
+      env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION),
+    ]);
+    gSchemaReady = true;
+    return;
+  }
+
+  if (version === '3') {
+    // v3 -> v4: professor tenant professor-only (limit 1, never default-marked)
+    await env.DB.batch([
+      env.DB.prepare("UPDATE tenants SET register_limit = 1 WHERE name = 'Professor (system)' AND register_limit > 1"),
+      env.DB.prepare("UPDATE tenants SET is_default = 0 WHERE name = 'Professor (system)' AND is_default = 1"),
+        env.DB.prepare("UPDATE tenants SET read_only = 1 WHERE name = 'Professor (system)' AND read_only = 0"),
       env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION),
     ]);
     gSchemaReady = true;
@@ -345,8 +359,12 @@ async function ensureSchema(env) {
       probeOk = r && typeof r.ok === 'number';
     } catch { probeOk = false; }
     if (probeOk) {
-      await env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)")
-        .bind(SCHEMA_VERSION).all();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE tenants SET register_limit = 1 WHERE name = 'Professor (system)' AND register_limit > 1"),
+        env.DB.prepare("UPDATE tenants SET is_default = 0 WHERE name = 'Professor (system)' AND is_default = 1"),
+        env.DB.prepare("UPDATE tenants SET read_only = 1 WHERE name = 'Professor (system)' AND read_only = 0"),
+        env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION),
+      ]);
       gSchemaReady = true;
       return;
     }
@@ -446,9 +464,7 @@ async function defaultTenantInfo(request, env) {
     row = await env.DB.prepare(
       `SELECT name, code FROM tenants WHERE is_default = 1 ORDER BY created_at LIMIT 1`).first();
   }
-  if (!row) row = await env.DB.prepare(
-    `SELECT name, code FROM tenants WHERE name = 'Professor (system)' LIMIT 1`).first();
-  if (!row) return errResp(404, 'NO_DEFAULT_TENANT', 'No default tenant yet.');
+  if (!row) return errResp(404, 'NO_DEFAULT_TENANT', 'No default tenant set. Professor chooses one.');
   return okResp({ code: row.code, name: row.name });
 }
 
@@ -608,7 +624,7 @@ async function apiMe(request, env, me) {
 
 async function myAudit(env, me) {
   const rows = await env.DB.prepare(
-    `SELECT * FROM audit_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`)
+    `SELECT * FROM audit_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 12`)
     .bind(me.id).all();
   return okResp({ items: rows.results || [] });
 }
@@ -802,7 +818,7 @@ async function profOverview(env) {
     env.DB.prepare(`SELECT COUNT(*) AS c FROM devices`).first(),
   ]);
   const recentAudit = await env.DB.prepare(
-    `SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 15`).all();
+    `SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 6`).all();
   return okResp({
     counts: {
       tenants: tenants.c, users: users.c, apps: apps.c, devices: devices.c,
@@ -866,12 +882,17 @@ async function profTenantItem(request, env, me, method, path) {
   if (!t) return errResp(404, 'TENANT_NOT_FOUND', 'Tenant not found.');
 
   if (sub === 'default' && method === 'POST') {
-    await env.DB.batch([
-      env.DB.prepare(`UPDATE tenants SET is_default = 0`),
-      env.DB.prepare(`UPDATE tenants SET is_default = 1, updated_at = ? WHERE id = ?`).bind(isoNow(), tid),
-    ]);
-    await logAudit(env, tid, me.id, 'tenant_default_set', 'success', t.name);
-    return okResp({});
+    const on = t.is_default !== 1;
+    if (on) {
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE tenants SET is_default = 0`),
+        env.DB.prepare(`UPDATE tenants SET is_default = 1, updated_at = ? WHERE id = ?`).bind(isoNow(), tid),
+      ]);
+    } else {
+      await env.DB.prepare(`UPDATE tenants SET is_default = 0, updated_at = ? WHERE id = ?`).bind(isoNow(), tid).run();
+    }
+    await logAudit(env, tid, me.id, on ? 'tenant_default_set' : 'tenant_default_unset', 'success', t.name);
+    return okResp({ is_default: on ? 1 : 0 });
   }
 
   if (method === 'PATCH') {
@@ -914,15 +935,11 @@ async function profTenantItem(request, env, me, method, path) {
       ...sessionsDel,
     ];
     await env.DB.batch(stmts);
-    // deleted tenant was the default -> fall back to system tenant
+    // deleted tenant was the default -> fall back to another user-facing tenant (system never)
     if (t.is_default) {
-      const sysT = await env.DB.prepare(`SELECT id FROM tenants WHERE name = 'Professor (system)' LIMIT 1`).first();
-      let nid = sysT && sysT.id;
-      if (!nid) {
-        const any = await env.DB.prepare(`SELECT id FROM tenants ORDER BY created_at LIMIT 1`).first();
-        nid = any && any.id;
-      }
-      if (nid) await env.DB.prepare(`UPDATE tenants SET is_default = 1 WHERE id = ?`).bind(nid).run();
+      const any = await env.DB.prepare(
+        `SELECT id FROM tenants WHERE name != 'Professor (system)' ORDER BY created_at LIMIT 1`).first();
+      if (any) await env.DB.prepare(`UPDATE tenants SET is_default = 1 WHERE id = ?`).bind(any.id).run();
     }
     await logAudit(env, tid, me.id, 'tenant_deleted', 'success', t.name);
     return okResp({});
@@ -1254,6 +1271,11 @@ a{ color:var(--blue); text-decoration:none; }
   .content{ padding-top:20px; }
   .bottomnav{ bottom:18px; }
 }
+  .audit-row{padding:10px 12px}
+  .audit-row .row-title{font-size:13px;font-weight:600}
+  .audit-row .row-sub{font-size:11px;margin-top:1px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .audit-row .ist{font-size:10px}
+  .audit-row .chip{font-size:9px;padding:2px 7px}
 `;  // panel stylesheet (single template literal)
 
 const PANEL_JS = `
@@ -1555,7 +1577,7 @@ async function loadHome(force) {
     try { var d = await api('/api/v1/devices'); S.devices = d.items; } catch (j) { return toast(j.message || 'Load failed', 'err'); }
   }
   var actN = S.devices.filter(function (d) { return d.status === 'active'; }).length;
-  try { var au = await api('/api/v1/audit/mine'); S.audit = au.items.slice(0, 8); } catch (e) { S.audit = []; }
+  try { var au = await api('/api/v1/audit/mine'); S.audit = au.items.slice(0, 4); } catch (e) { S.audit = []; }
   var quick =
     '<div class="card"><div class="card-title">Quick actions</div>' +
       '<div class="btn-row">' +
@@ -1730,7 +1752,9 @@ async function loadTenants(force) {
         '<div style="margin-top:10px">' + (t.read_only ? chip('read-only', 'chip-amber') : chip('registrations open', 'chip-green')) + (t.is_default ? ' ' + chip('&#9733; default', 'chip-blue') : '') + '</div>' +
         '</div>' +
         '<div class="row-actions" style="flex-direction:column;align-items:flex-end;gap:6px">' +
-        (t.is_default ? '' : '<button class="mini-btn warn" data-act="ten-default" data-id="' + esc(t.id) + '">set default</button>') +
+        (t.is_default
+          ? '<button class="mini-btn bad" data-act="ten-default" data-id="' + esc(t.id) + '">remove default</button>'
+          : '<button class="mini-btn warn" data-act="ten-default" data-id="' + esc(t.id) + '">set default</button>') +
         (!t.read_only ? '<button class="mini-btn warn" data-act="ten-ro" data-id="' + esc(t.id) + '">set read-only</button>' :
           '<button class="mini-btn" data-act="ten-ro" data-id="' + esc(t.id) + '">reopen</button>') +
         '<button class="mini-btn" data-act="ten-details" data-id="' + esc(t.id) + '">Details</button>' +
@@ -1987,8 +2011,9 @@ document.addEventListener('click', function (e) {
     case 'ten-default': (async function () {
       if ((S.user && S.user.role) !== 'professor') return;
       try {
-        await api('/api/v1/prof/tenants/' + encodeURIComponent(id) + '/default', { method: 'POST' });
-        toast('Default tenant set — register page pe code auto-fill hoga', 'ok');
+        var j = await api('/api/v1/prof/tenants/' + encodeURIComponent(id) + '/default', { method: 'POST' });
+        toast(j.is_default ? 'Default tenant set — register page pe code auto-fill hoga'
+                           : 'Default removed — register ab manual code maangega', 'ok');
         await loadTenants(true);
       } catch (j) { toast(j.message || 'Failed', 'err'); }
     })(); break;
