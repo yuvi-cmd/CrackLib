@@ -103,6 +103,7 @@ struct State {
   std::string main_server_url;      // from Download/arc_config.json (bootstrap)
   std::string last_url;             // last applied hook config (replace_url)
   std::string last_lib;             // last applied lib_name ('' = default)
+  std::string serial_pub;           // installation_id jiska serial export DONE hai (0 = pending)
   bool        hook_enabled = false;
 
   bool has_identity() const { return installation_id.size() == 32; }

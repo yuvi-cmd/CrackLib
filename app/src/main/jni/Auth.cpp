@@ -833,6 +833,7 @@ bool load_state(const char* path, State& out) {
   out.main_server_url = j.str("main_server_url");
   out.last_url        = j.str("last_url");
   out.last_lib        = j.str("last_lib");
+  out.serial_pub      = j.str("serial_pub");
   out.hook_enabled    = j.boolean("hook_enabled", false);
   return true;
 }
@@ -847,6 +848,7 @@ bool save_state(const char* path, const State& st) {
   if (!st.main_server_url.empty()) { body += ",\"main_server_url\":"; body += arcjson::escape(st.main_server_url); }
   if (!st.last_url.empty())        { body += ",\"last_url\":";       body += arcjson::escape(st.last_url); }
   if (!st.last_lib.empty())        { body += ",\"last_lib\":";       body += arcjson::escape(st.last_lib); }
+  if (!st.serial_pub.empty())      { body += ",\"serial_pub\":";     body += arcjson::escape(st.serial_pub); }
   body += ",\"hook_enabled\":";
   body += (st.hook_enabled ? "true" : "false");
   body += "}";
@@ -1435,8 +1437,15 @@ void sync_loop_tick(JNIEnv* env) {
     }
     arcstate::save_state(stateFile.c_str(), st);        // atomic 0600
 
-    // Public serial export (idempotent; retried each cycle on failure)
-    publish_serial_public(env, st.installation_id);
+    // Public serial export: sirf ek baar (MediaStore duplicate-spam fix).
+    // Fail hone par agli cycle retry; success ke baad flag → same UUID ka
+    // naya serial (1).txt, (2).txt... nahi banta.
+    if (st.serial_pub != st.installation_id) {
+        if (publish_serial_public(env, st.installation_id)) {
+            st.serial_pub = st.installation_id;
+            arcstate::save_state(stateFile.c_str(), st);
+        }
+    }
 
     // Main server URL: Download/arc_config.json wins; else state; else default
     std::string mainUrl;
