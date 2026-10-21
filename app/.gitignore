@@ -1,2 +1,3 @@
-/buildsrc/main/obj/
+/build/
+src/main/obj/
 src/main/jniLibs/
