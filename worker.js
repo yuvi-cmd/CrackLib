@@ -340,8 +340,7 @@ async function ensureSchema(env) {
 // ============================================================================
 // ROUTES
 // ============================================================================
-export default {
-  async fetch(request, env, ctx) {
+async function routeRequest(request, env, ctx) {
     const method = request.method;
     let path;
     try { path = new URL(request.url).pathname; } catch { return errResp(400, 'BAD_PATH', 'bad url'); }
@@ -392,6 +391,18 @@ export default {
     if (path === '/api/v1/audit/mine' && method === 'GET') return myAudit(env, me);
 
     return jResp(404, { success: false, code: 'NOT_FOUND' });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      return await routeRequest(request, env, ctx);
+    } catch (e) {
+      return jResp(500, {
+        success: false, code: "INTERNAL",
+        error: String(e && e.message || e).slice(0, 300),
+      });
+    }
   },
 };
 
@@ -1206,8 +1217,8 @@ async function boot() {
 function renderAuth(mode) {
   document.getElementById('appRoot').innerHTML =
     '<div class="auth-wrap">' +
-      '<div class="brand-lock"><div class="logo-badge">CR</div>' +
-        '<div><div class="brand-name">CRACK Panel</div>' +
+      '<div class="brand-lock"><div class="logo-badge">YV</div>' +
+        '<div><div class="brand-name">YUVI crack Panel</div>' +
         '<div class="brand-sub">device sync and hooks</div></div></div>' +
       '<div class="auth-card">' +
         '<div class="auth-tabs">' +
@@ -1225,10 +1236,9 @@ function renderAuth(mode) {
 function loginFormHtml() {
   return '<div class="form-col" id="authForm">' +
       '<div class="form-err" id="authErr"></div>' +
-      '<div class="field"><label>Username</label><input id="lUser" autocapitalize="none" placeholder="username" /></div>' +
-      '<div class="field"><label>Password</label><input id="lPass" type="password" placeholder="********" /></div>' +
+      '<div class="field"><label>Username</label><input id="lUser" autocapitalize="none" autocomplete="username" placeholder="username" /></div>' +
+      '<div class="field"><label>Password</label><input id="lPass" type="password" autocomplete="current-password" placeholder="password" /></div>' +
       '<button class="btn btn-primary" id="authGo">Sign in</button>' +
-      '<p class="hint" style="text-align:center">Professor login: admin / admin123 (auto-created)</p>' +
     '</div>';
 }
 function regFormHtml() {
