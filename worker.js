@@ -244,6 +244,49 @@ async function countUsers(env, tenantId) {
 }
 
 // ============================================================================
+// AUTO-RUN SQL (schema bootstrap, idempotent)
+// ============================================================================
+const SCHEMA_DDL = [
+  `CREATE TABLE IF NOT EXISTS tenants (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
+    register_limit INTEGER NOT NULL DEFAULT 25, read_only INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, tenant_id TEXT, username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('professor','user')),
+    active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id)',
+  `CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL, expires_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)',
+  `CREATE TABLE IF NOT EXISTS apps (
+    id TEXT PRIMARY KEY, tenant_id TEXT, user_id TEXT NOT NULL, pkg_name TEXT NOT NULL,
+    lib_name TEXT DEFAULT '', replace_url TEXT NOT NULL,
+    is_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE (user_id, pkg_name))`,
+  'CREATE INDEX IF NOT EXISTS idx_apps_user ON apps(user_id)',
+  'CREATE INDEX IF NOT EXISTS idx_apps_tenant ON apps(tenant_id)',
+  `CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY, installation_id TEXT NOT NULL UNIQUE, tenant_id TEXT, user_id TEXT,
+    status TEXT NOT NULL DEFAULT 'pending', last_pkg TEXT DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS idx_devices_tenant ON devices(tenant_id)',
+  'CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id)',
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY, tenant_id TEXT, user_id TEXT, event_type TEXT NOT NULL,
+    event_status TEXT NOT NULL, detail TEXT DEFAULT '', created_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS idx_audit_tenant ON audit_logs(tenant_id)',
+];
+
+let gSchemaReady = false;
+async function ensureSchema(env) {
+  if (gSchemaReady || !env || !env.DB) return;
+  await env.DB.batch(SCHEMA_DDL.map((sql) => env.DB.prepare(sql)));
+  gSchemaReady = true;
+}
+
+// ============================================================================
 // ROUTES
 // ============================================================================
 export default {
@@ -251,6 +294,13 @@ export default {
     const method = request.method;
     let path;
     try { path = new URL(request.url).pathname; } catch { return errResp(400, 'BAD_PATH', 'bad url'); }
+
+    const needsDb = !!(method === 'GET' && path !== '/panel.css' && path !== '/panel.js' && (path === '/' || path.startsWith('/api')));
+    if (needsDb) {
+      try { await ensureSchema(env); } catch (e) {
+        return jResp(503, { success: false, code: 'SCHEMA_INIT_FAILED', error: String(e && e.message || e).slice(0, 200) });
+      }
+    }
 
     // ---------------- assets / health ----------------
     if (method === 'GET' && path === '/') return html(PANEL_HTML, 'text/html; charset=utf-8');
