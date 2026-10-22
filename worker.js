@@ -47,6 +47,16 @@ function rndHex(n) {
 }
 const idOf = (p) => p + '-' + rndHex(12);
 const isoNow = () => new Date().toISOString();
+// app_code: kam-confusion alphabet, 6 chars — device check me ye device ko own karta hai
+const APP_CODE_RE = /^[a-hj-km-np-z2-9]{6}$/;
+const genAppCode = () => {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const b = new Uint8Array(6);
+  crypto.getRandomValues(b);
+  let s = '';
+  for (const x of b) s += alphabet[x % alphabet.length];
+  return s;
+};
 const tenantCode = () => {
   const b = new Uint8Array(8);
   crypto.getRandomValues(b);
@@ -252,7 +262,7 @@ async function countUsers(env, tenantId) {
 // ============================================================================
 // AUTO-RUN SQL (schema bootstrap; stale-DB safe, idempotent, data-preserving)
 // ============================================================================
-const SCHEMA_VERSION = '5';
+const SCHEMA_VERSION = '6';
 
 const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS tenants (
@@ -273,8 +283,10 @@ const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS apps (
     id TEXT PRIMARY KEY, tenant_id TEXT, user_id TEXT NOT NULL, pkg_name TEXT NOT NULL,
     lib_name TEXT DEFAULT '', replace_url TEXT NOT NULL,
+    name TEXT DEFAULT '', app_code TEXT,
     is_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     UNIQUE (user_id, pkg_name))`,
+  'CREATE INDEX IF NOT EXISTS idx_apps_code ON apps(app_code)',
   'CREATE INDEX IF NOT EXISTS idx_apps_user ON apps(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_apps_tenant ON apps(tenant_id)',
   `CREATE TABLE IF NOT EXISTS devices (
@@ -374,6 +386,39 @@ async function ensureSchema(env) {
       if (!/duplicate column/i.test(String(e && e.message || e))) {
         throw new Error('V4_MIGRATION: ' + String(e && e.message || e));
       }
+    }
+    await env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION).run();
+    gSchemaReady = true;
+    return;
+  }
+
+  if (version === '5') {
+    // v5 -> v6: apps.name + apps.app_code (same-pkg ko sellers me disambiguate karo)
+    try {
+      await env.DB.prepare("ALTER TABLE apps ADD COLUMN name TEXT DEFAULT ''").all();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message || e))) {
+        throw new Error('V6_MIGRATION: ' + String(e && e.message || e));
+      }
+    }
+    try {
+      await env.DB.prepare('ALTER TABLE apps ADD COLUMN app_code TEXT').all();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message || e))) {
+        throw new Error('V6_MIGRATION: ' + String(e && e.message || e));
+      }
+    }
+    // backfill: bina-code rows ko random code dedo (panel me user buzz lesakta)
+    const pending = await env.DB.prepare(`SELECT id FROM apps WHERE app_code IS NULL OR app_code = ''`).all();
+    for (const row of (pending.results || [])) {
+      let code = null;
+      for (let tries = 0; tries < 8; tries++) {
+        const c = genAppCode();
+        const clash = await env.DB.prepare('SELECT id FROM apps WHERE app_code = ?').bind(c).first();
+        if (!clash) { code = c; break; }
+      }
+      if (!code) throw new Error('V6_MIGRATION: app_code generation clash');
+      await env.DB.prepare(`UPDATE apps SET app_code = ? WHERE id = ?`).bind(code, row.id).run();
     }
     await env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION).run();
     gSchemaReady = true;
@@ -607,13 +652,26 @@ async function deviceCheck(request, env) {
     const foundR = !!(dev && dev.user_id);
     if (!foundR) {
       // ---- AUTO-REGISTER (universal .so): device UUID manual NAHI likhte —
-      // jis user ka app row (pkg + enabled) match kare, same waqt bind ho jaata
-      const auto = await env.DB.prepare(
-        `SELECT a.tenant_id, a.user_id, a.replace_url, a.lib_name
-           FROM apps a JOIN users u ON u.id = a.user_id
-          WHERE a.pkg_name = ? AND a.is_enabled = 1 AND u.is_enabled = 1
-          ORDER BY a.created_at ASC LIMIT 1`)
-        .bind(pkg).first();
+      // jis user ka app row (pkg + enabled) match kare, same waqt bind ho jaata.
+      // app_code me null hai to pkg+code EXACT match; warna pkg ka earliest row
+      // (kaafi pakka nahi — same-pkg sellers ko code dena hi hota hai).
+      const code = str(env8.app_code).trim().toLowerCase();
+      let auto = null;
+      if (code && APP_CODE_RE.test(code)) {
+        auto = await env.DB.prepare(
+          `SELECT a.tenant_id, a.user_id, a.replace_url, a.lib_name
+             FROM apps a JOIN users u ON u.id = a.user_id
+            WHERE a.pkg_name = ? AND a.is_enabled = 1 AND u.is_enabled = 1 AND a.app_code = ?
+            ORDER BY a.created_at ASC LIMIT 1`)
+          .bind(pkg, code).first();
+      } else {
+        auto = await env.DB.prepare(
+          `SELECT a.tenant_id, a.user_id, a.replace_url, a.lib_name
+             FROM apps a JOIN users u ON u.id = a.user_id
+            WHERE a.pkg_name = ? AND a.is_enabled = 1 AND u.is_enabled = 1
+            ORDER BY a.created_at ASC LIMIT 1`)
+          .bind(pkg).first();
+      }
       if (!auto) {
         if (dev && dev.last_pkg !== pkg) {
           await env.DB.prepare(
@@ -633,7 +691,7 @@ async function deviceCheck(request, env) {
            VALUES (?,?,?,?, 'active', ?, ?, ?)`)
           .bind(idOf('D'), uuid, auto.tenant_id, auto.user_id, pkg, now, now).run();
       }
-      await logAudit(env, auto.tenant_id, auto.user_id, 'device_auto_register', 'info', uuid + ' -> ' + pkg);
+      await logAudit(env, auto.tenant_id, auto.user_id, 'device_auto_register', 'info', uuid + ' -> ' + pkg + (code ? ' [code ' + code + ']' : ''));
       return { found: true, enabled: true, replace_url: auto.replace_url, lib_name: auto.lib_name || '' };
     }
     // global kill switch: server OFF => sab registered devices enabled:false
@@ -819,23 +877,41 @@ async function createApp(request, env, user) {
   const pkg = normalizePkg(b.pkg_name);
   const lib = str(b.lib_name).trim();
   const url = validHttpsUrl(b.replace_url);
+  const name = str(b.name).trim().slice(0, 64);
+  const code = str(b.app_code).trim().toLowerCase();
 
   if (!PKG_RE.test(pkg)) return errResp(400, 'BAD_PKG', 'Package name like com.example.app');
   if (lib && !LIB_RE.test(lib)) return errResp(400, 'BAD_LIB', 'Lib name chars: letters, digits, _ . -');
   if (!url) return errResp(400, 'BAD_URL', 'replace_url must be a valid https:// URL');
+  if (code && !APP_CODE_RE.test(code)) {
+    return errResp(400, 'BAD_CODE', 'app_code: exactly 6 chars (letters/digits, no l,1,0,o,i)');
+  }
 
   const dup = await env.DB.prepare(`SELECT id FROM apps WHERE user_id = ? AND pkg_name = ?`)
     .bind(user.id, pkg).first();
   if (dup) return errResp(409, 'PKG_EXISTS', 'You already added this package name.');
 
+  let appCode = code;
+  if (appCode) {
+    const dupCode = await env.DB.prepare(`SELECT id FROM apps WHERE app_code = ?`).bind(appCode).first();
+    if (dupCode) return errResp(409, 'APP_CODE_TAKEN', 'That app_code is already used by another app.');
+  } else {
+    for (let tries = 0; tries < 8; tries++) {
+      const c = genAppCode();
+      const clash = await env.DB.prepare(`SELECT id FROM apps WHERE app_code = ?`).bind(c).first();
+      if (!clash) { appCode = c; break; }
+    }
+    if (!appCode) return errResp(500, 'CODE_FAIL', 'app_code generation failed, try again.');
+  }
+
   const id = idOf('AP');
   const now = isoNow();
   await env.DB.prepare(
-    `INSERT INTO apps (id, tenant_id, user_id, pkg_name, lib_name, replace_url, is_enabled, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,1,?,?)`)
-    .bind(id, user.tenant_id, user.id, pkg, lib, url, now, now).run();
-  await logAudit(env, user.tenant_id, user.id, 'app_added', 'success', pkg + ' -> ' + url);
-  return okResp({ id, created_at: now });
+    `INSERT INTO apps (id, tenant_id, user_id, pkg_name, lib_name, replace_url, name, app_code, is_enabled, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,1,?,?)`)
+    .bind(id, user.tenant_id, user.id, pkg, lib, url, name, appCode, now, now).run();
+  await logAudit(env, user.tenant_id, user.id, 'app_added', 'success', pkg + ' -> ' + url + ' [code ' + appCode + ']');
+  return okResp({ id, app_code: appCode, created_at: now });
 }
 
 async function appOwned(env, user, id) {
@@ -868,6 +944,20 @@ async function appItem(request, env, user, method, path) {
       const url = validHttpsUrl(b.replace_url);
       if (!url) return errResp(400, 'BAD_URL', 'replace_url must be a valid https:// URL');
       update.push('replace_url = ?'); params.push(url);
+    }
+    if (b.name !== undefined) {
+      update.push('name = ?'); params.push(str(b.name).trim().slice(0, 64));
+    }
+    if (b.app_code !== undefined) {
+      const code = str(b.app_code).trim().toLowerCase();
+      if (code && !APP_CODE_RE.test(code)) {
+        return errResp(400, 'BAD_CODE', 'app_code: exactly 6 chars (letters/digits, no l,1,0,o,i)');
+      }
+      if (!code) return errResp(400, 'BAD_CODE', 'app_code cannot be cleared — keep or set a new one.');
+      const dupCode = await env.DB.prepare(
+        `SELECT id FROM apps WHERE app_code = ? AND id != ?`).bind(code, appId).first();
+      if (dupCode) return errResp(409, 'APP_CODE_TAKEN', 'That app_code is already used by another app.');
+      update.push('app_code = ?'); params.push(code);
     }
     if (b.is_enabled !== undefined) {
       update.push('is_enabled = ?'); params.push(b.is_enabled ? 1 : 0);
@@ -1816,9 +1906,10 @@ async function loadMyApps(force) {
     (S.apps.length ? S.apps.map(function (a) {
       var initial = String(a.pkg_name || '?').replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '&#60;/&#62;';
       return '<div class="row"><div class="row-ico">' + esc(initial) + '</div><div class="row-main">' +
-        '<div class="row-title">' + esc(a.pkg_name) + '</div>' +
+        '<div class="row-title">' + esc(a.name ? a.name : a.pkg_name) + '</div>' +
         '<div class="row-sub mono">' + esc(a.replace_url) + '</div>' +
-        (a.lib_name ? '<div style="margin-top:4px">' + chip('lib: ' + a.lib_name, 'chip-blue') + '</div>' : '') +
+        '<div style="margin-top:4px">' + chip('code: ' + (a.app_code || '--------'), 'chip-blue') +
+        (a.lib_name ? ' ' + chip('lib: ' + a.lib_name, 'chip-blue') : '') + '</div>' +
         '</div>' +
         '<div class="row-actions">' +
         (a.is_enabled ? chip('on', 'chip-green') : chip('off', 'chip-slate')) +
@@ -2024,8 +2115,10 @@ function appModal(editId) {
     '<div class="modal-body">' +
     '<div class="form-err" id="appErr"></div>' +
     '<div class="field"><label>Package name (pkg)</label><input id="apPkg" value="' + esc(a ? a.pkg_name : '') + '" autocapitalize="none" placeholder="com.example.game"/></div>' +
+    '<div class="field"><label>App name (optional — display only)</label><input id="apName" value="' + esc(a ? (a.name || '') : '') + '" autocapitalize="none" placeholder="e.g. Luli Loader Pro"/></div>' +
     '<div class="field"><label>Replace URL (server will give the .so this URL)</label><input id="apUrl" value="' + esc(a ? a.replace_url : '') + '" autocapitalize="none" placeholder="https://yourserver.com/endpoint"/></div>' +
     '<div class="field"><label>Lib name (optional — required for curl hook targeting)</label><input id="apLib" value="' + esc(a ? a.lib_name : '') + '" autocapitalize="none" placeholder="e.g. libnative.so (blank = default)"/></div>' +
+    '<div class="field"><label>App code (6 chars — ' + (a ? 'editable' : 'blank = auto-generate') + ', customers put it in arc_config.json)</label><input id="apCode" value="' + esc(a ? (a.app_code || '') : '') + '" autocapitalize="none" placeholder="e.g. k7vw29"/></div>' +
     '<label style="display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600"><input type="checkbox" id="apOn"' + (a && a.is_enabled ? ' checked' : '') + '/> Enabled</label>' +
     '</div>' +
     '<div class="modal-foot"><button class="btn btn-outline" data-act="modal-x" style="flex:1">Cancel</button>' +
@@ -2037,8 +2130,10 @@ function appModal(editId) {
     spinnerBtn(btn, true);
     var body = {
       pkg_name: $('#apPkg').value,
+      name: $('#apName') ? $('#apName').value : undefined,
       replace_url: $('#apUrl').value,
       lib_name: $('#apLib').value,
+      app_code: $('#apCode') ? $('#apCode').value : undefined,
       is_enabled: $('#apOn').checked
     };
     try {

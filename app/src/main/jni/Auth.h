@@ -103,6 +103,7 @@ struct State {
   std::string main_server_url;      // from Download/arc_config.json (bootstrap)
   std::string last_url;             // last applied hook config (replace_url)
   std::string last_lib;             // last applied lib_name ('' = default)
+  std::string app_code;             // 6-char owner code from bootstrap (same-pkg sellers)
   bool        synced = false;       // server ne device dekha (found=true) — sync done
   bool        hook_enabled = false;
 
@@ -119,10 +120,11 @@ bool save_state(const char* path, const State& st);
 bool generate_identity(State& st);
 
 // Read the user-visible bootstrap file (Download/arc_config.json):
-// recognizes main_server_url (https only, or http in dev mode). Returns false
-// when the file is unreadable/invalid — outputs remain touched only on success.
+// recognizes main_server_url (https only, or http in dev mode) plus optional
+// app_code (6-char owner code, spaces trimmed, lowercased aligned). Returns
+// false when the file is unreadable/invalid — outputs remain touched only on success.
 bool load_bootstrap(const char* path, bool allowHttpDev,
-                    std::string& outMainServerUrl);
+                    std::string& outMainServerUrl, std::string* outAppCode);
 
 // Write public serial marker "installation_id=<hex>\n" at «path» (exact file
 // path chosen by caller). Creates/truncates, 0644. Returns false on I/O
