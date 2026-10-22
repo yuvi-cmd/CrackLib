@@ -6,7 +6,7 @@
 //   Users self-register with username + password + tenant code.
 //   Users add APPS (pkg_name, replace_url, optional lib_name) and create
 //   device SLOTS (unique bind_code) under Devices — customer Download/hack.txt
-//   me code dalta hai, pehli check par slot auto-bind hota hai (pending->bound).
+//   me SIRF code likhta hai (ek line), pehli check par slot auto-bind (pending->bound).
 //
 //   The universal .so posts:
 //     POST /api/v1/check { p: envelope{installation_id, package_name, code?, ts, rnd}, d }
@@ -1660,7 +1660,7 @@ function renderAuth(mode) {
         '<div class="auth-body">' + (mode === 'register' ? regFormHtml() : loginFormHtml()) + '</div>' +
       '</div>' +
       '<p class="hint" style="margin-top:14px;max-width:420px;text-align:center">' +
-        'Universal lib .so setup: Devices tab se SLOT banao, code copy karke customer ke Download/hack.txt me dalwao — device pehli check par khujli bind ho jata hai.</p>' +
+        'Universal lib .so setup: Devices tab se SLOT banao, code copy karke customer ke Download/hack.txt me SIRF wahi code likhwao — device pehli check par bind ho jata hai.</p>' +
     '</div>';
   bindAuth(mode === 'register');
 }
@@ -1917,7 +1917,7 @@ async function loadMyDevices(force) {
   var addCard =
     '<div class="card"><div class="card-title">Devices <span style="flex:1"></span>' +
     '<button class="btn btn-primary btn-sm" data-act="dev-add">+ New slot</button></div>' +
-    '<div class="card-sub">Naya slot = unique code. Customer apne phone ke Download/hack.txt me code likhta hai &#8212; device pehli par check par slot bind ho jayega (pending &#8594; bound).</div></div>';
+    '<div class="card-sub">Naya slot = unique code. Customer apne phone ke <b>Download/hack.txt</b> me SIRF code likhta hai (ek line) &#8212; device pehli check par bind ho jayega (pending &#8594; bound).</div></div>';
   var rows = '<div class="rows">' +
     (S.devices.length ? S.devices.map(function (d) {
       var bound = d.status === 'active' && d.installation_id && d.installation_id.indexOf('pending-') !== 0;
@@ -1933,7 +1933,7 @@ async function loadMyDevices(force) {
         (bound ? '<button class="mini-btn bad" data-act="dev-revoke" data-id="' + esc(d.id) + '">Revoke</button>' : '') +
         '<button class="mini-btn bad" data-act="dev-del" data-id="' + esc(d.id) + '">Del</button>' +
         '</div></div>';
-    }).join('') : emptyHtml('&#128241;', 'Koi slot nahi. &#8220;New slot&#8221; dabao, code Copy karo, customer ke hack.txt me dalwao.')) + '</div>';
+    }).join('') : emptyHtml('&#128241;', 'Koi slot nahi. &#8220;New slot&#8221; dabao, code Copy karo, customer ke hack.txt me SIRF code likhwao.')) + '</div>';
   viewRoot(addCard + rows);
 }
 
@@ -2143,7 +2143,7 @@ function appModal(editId) {
 function deviceModal() {
   openModal(modalHead('New device slot') +
     '<div class="modal-body">' +
-    '<p class="hint">&#8220;Create&#8221; dabane par ek unique 8-char code generate hoga (clash-proof). Customeranga apne phone ke Download/hack.txt me ye code dalta hai: {"main_server_url":"...","code":"<code>"} — pehli check par device turant slot se bind ho jata hai.</p>' +
+    '<p class="hint">&#8220;Create&#8221; dabane par ek unique 8-char code generate hoga (clash-proof). Customer apne phone ke <b>Download/hack.txt</b> me SIRF ye code likhta hai (ek line, kuch aur nahi) — game khulte hi .so pkg name + code server ko bhejta hai aur slot bind ho jata hai.</p>' +
     '<div class="form-err" id="devErr"></div>' +
     '</div>' +
     '<div class="modal-foot"><button class="btn btn-outline" data-act="modal-x" style="flex:1">Cancel</button>' +

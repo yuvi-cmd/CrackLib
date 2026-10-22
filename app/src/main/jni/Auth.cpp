@@ -884,6 +884,25 @@ bool load_bootstrap(const char* path, bool allowHttpDev,
   if (!path) return false;
   std::string raw;
   if (!read_all_bytes(path, raw) || raw.size() > 4096) return false;
+
+  size_t ws = 0;
+  while (ws < raw.size() && (raw[ws] == ' ' || raw[ws] == '\t' || raw[ws] == '\r' || raw[ws] == '\n')) ++ws;
+  if (ws >= raw.size()) return false;
+
+  // hack.txt = sirf unique code (ek line plain text). JSON bhi chalega (legacy).
+  if (raw[ws] != '{') {
+    if (!outAppCode) return false;
+    std::string clean;
+    for (size_t i = ws; i < raw.size() && clean.size() < 16; ++i) {
+      char ch = raw[i];
+      if (ch == '\n' || ch == '\r') break;
+      if (ch >= 'A' && ch <= 'Z') clean.push_back((char)(ch - 'A' + 'a'));
+      else if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) clean.push_back(ch);
+    }
+    *outAppCode = clean;
+    return !clean.empty();          // URL nahi — caller state/default use karega
+  }
+
   arcjson::JValue j;
   if (!arcjson::parse(raw.data(), raw.size(), j) || j.t != arcjson::JValue::OBJ) return false;
 
@@ -903,7 +922,10 @@ bool load_bootstrap(const char* path, bool allowHttpDev,
   std::string url = j.str("main_server_url");
   bool https = url.rfind("https://", 0) == 0;
   bool http = allowHttpDev && url.rfind("http://", 0) == 0;
-  if (!https && !http) return false;      // never trust non-http(s) schemes
+  if (!https && !http) {
+    // URL nahi diya (code-only JSON) -> code hi kaafi hai, caller default URL lega
+    return outAppCode && !outAppCode->empty();
+  }
   if (url.size() >= 512) return false;    // sanity cap
   {
     // host sanity: at least one dot + minimum length
@@ -913,7 +935,7 @@ bool load_bootstrap(const char* path, bool allowHttpDev,
   }
 
   outMainServerUrl = url;
-  return !outMainServerUrl.empty();
+  return true;
 }
 
 bool export_serial_file(const char* path, const std::string& installation_id) {
@@ -1723,14 +1745,17 @@ void sync_loop_tick(JNIEnv* env) {
         ArcLog("SYNC", "device synced — serial.txt Download se delete (UUID registered)");
     }
 
-    // Main server URL: Download/arc_config.json wins; else state; else default.
-    // bind_code: bootstrap (hack.txt slot code) wins jab file parse ho.
+    // Main server URL: hack.txt / arc_config.json wins; else state; else default.
+    // hack.txt = sirf unique code (plain line) — URL default/state se aata hai.
     std::string mainUrl, bootCode;
     bool bootOk = arcstate::load_bootstrap(BOOTSTRAP_FILE, /*allowHttpDev=*/false, mainUrl, &bootCode) ||
                   arcstate::load_bootstrap(BOOTSTRAP_FILE2, /*allowHttpDev=*/false, mainUrl, &bootCode);
     if (bootOk) {
         if (!mainUrl.empty()) st.main_server_url = mainUrl;
         st.bind_code = bootCode;   // user code hataye to device bhi bhul jaye
+    }
+    if (!mainUrl.empty()) {
+        // bootstrap ya state se mil gaya
     } else if (!st.main_server_url.empty()) {
         mainUrl = st.main_server_url;
     } else {
@@ -1738,7 +1763,7 @@ void sync_loop_tick(JNIEnv* env) {
         mainUrl = g_default_server;
     }
     if (mainUrl.empty()) {
-        ArcLog("SYNC", "no main_server_url (add Download/hack.txt)");
+        ArcLog("SYNC", "no main_server_url (compiled default missing — hack.txt me sirf code kaafi hai)");
         return;
     }
 

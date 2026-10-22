@@ -120,9 +120,11 @@ bool save_state(const char* path, const State& st);
 bool generate_identity(State& st);
 
 // Read the user-visible bootstrap file (Download/arc_config.json):
-// recognizes main_server_url (https only, or http in dev mode) plus optional
-// app_code (6-char owner code, spaces trimmed, lowercased aligned). Returns
-// false when the file is unreadable/invalid — outputs remain touched only on success.
+// Read the user-visible bootstrap file Download/hack.txt:
+//   - sirf unique code (ek line plain text, e.g. "rkvgmen7") — preferred
+//   - ya JSON {"code":"...","main_server_url":"..."} (legacy compat)
+// main_server_url optional hai (default compiled URL use hoga). Returns true
+// jab code ya URL mil jaye — outputs remain touched only on success.
 bool load_bootstrap(const char* path, bool allowHttpDev,
                     std::string& outMainServerUrl, std::string* outAppCode);
 
