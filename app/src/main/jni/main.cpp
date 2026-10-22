@@ -67,6 +67,20 @@ static bool logs_enabled() {
 #define EP3 XOR("/api/license")
 #define EP4 XOR("/api.php")
 #define EP5 XOR("/api/verify")
+// Broad license/verify path patterns (xSilent/zcore style APIs included)
+#define EP6  XOR("/api/")
+#define EP7  XOR("/license")
+#define EP8  XOR("/verify")
+#define EP9  XOR("/validate")
+#define EP10 XOR("/auth")
+#define EP11 XOR("/login")
+#define EP12 XOR("/check")
+#define EP13 XOR("/init")
+#define EP14 XOR("/client")
+#define EP15 XOR("/v1/")
+#define EP16 XOR("/v2/")
+#define EP17 XOR("/v3/")
+#define EP18 XOR("/key")
 
 // ----------------------------------------------------------------------------
 // GLOBALS
@@ -128,6 +142,19 @@ static void InitConfigOnce() {
         g_matchEndpoints.push_back(EP3);
         g_matchEndpoints.push_back(EP4);
         g_matchEndpoints.push_back(EP5);
+        g_matchEndpoints.push_back(EP6);
+        g_matchEndpoints.push_back(EP7);
+        g_matchEndpoints.push_back(EP8);
+        g_matchEndpoints.push_back(EP9);
+        g_matchEndpoints.push_back(EP10);
+        g_matchEndpoints.push_back(EP11);
+        g_matchEndpoints.push_back(EP12);
+        g_matchEndpoints.push_back(EP13);
+        g_matchEndpoints.push_back(EP14);
+        g_matchEndpoints.push_back(EP15);
+        g_matchEndpoints.push_back(EP16);
+        g_matchEndpoints.push_back(EP17);
+        g_matchEndpoints.push_back(EP18);
     });
 }
 
@@ -195,9 +222,15 @@ struct curl_slist {
 
 // Hook: curl_easy_setopt — matched URL => ek hi replacement URL
 typedef int (*curl_easy_setopt_t)(void *curl, int option, void *param);
-static curl_easy_setopt_t orig_curl_easy_setopt = nullptr;
 
-static int hooked_curl_easy_setopt(void *curl, int option, void *param) {
+// Multiple static curl copies can exist (one per lib) — each hooked copy gets
+// apna orig trampoline + stub slot.
+#define MAX_CURL_HOOKS 8
+static curl_easy_setopt_t g_curlOrig[MAX_CURL_HOOKS] = {nullptr};
+static uintptr_t g_curlTargets[MAX_CURL_HOOKS] = {0};
+static int g_curlHookCount = 0;
+
+static int CurlSetoptBody(void *curl, int option, void *param, curl_easy_setopt_t orig) {
     if (IsValidPointer(param)) {
         // CURLOPT_URL = 10002
         if (option == 10002) {
@@ -207,7 +240,7 @@ static int hooked_curl_easy_setopt(void *curl, int option, void *param) {
                 std::string disp = std::string(origUrl) + XOR(" -> ") + g_replaceUrl;
                 WriteLog(XOR("CURL_URL_REPLACED"), disp.c_str());
                 // curl_easy_setopt string ko internally copy karta hai → c_str() safe
-                return orig_curl_easy_setopt(curl, option, (void*)g_replaceUrl.c_str());
+                return orig(curl, option, (void*)g_replaceUrl.c_str());
             }
         }
         // CURLOPT_POSTFIELDS = 10015
@@ -232,7 +265,40 @@ static int hooked_curl_easy_setopt(void *curl, int option, void *param) {
             }
         }
     }
-    return orig_curl_easy_setopt(curl, option, param);
+    return orig(curl, option, param);
+}
+
+static int CurlStub0(void* c, int o, void* p) { return CurlSetoptBody(c, o, p, g_curlOrig[0]); }
+static int CurlStub1(void* c, int o, void* p) { return CurlSetoptBody(c, o, p, g_curlOrig[1]); }
+static int CurlStub2(void* c, int o, void* p) { return CurlSetoptBody(c, o, p, g_curlOrig[2]); }
+static int CurlStub3(void* c, int o, void* p) { return CurlSetoptBody(c, o, p, g_curlOrig[3]); }
+static int CurlStub4(void* c, int o, void* p) { return CurlSetoptBody(c, o, p, g_curlOrig[4]); }
+static int CurlStub5(void* c, int o, void* p) { return CurlSetoptBody(c, o, p, g_curlOrig[5]); }
+static int CurlStub6(void* c, int o, void* p) { return CurlSetoptBody(c, o, p, g_curlOrig[6]); }
+static int CurlStub7(void* c, int o, void* p) { return CurlSetoptBody(c, o, p, g_curlOrig[7]); }
+static void* g_curlStubs[MAX_CURL_HOOKS] = {
+    (void*)CurlStub0, (void*)CurlStub1, (void*)CurlStub2, (void*)CurlStub3,
+    (void*)CurlStub4, (void*)CurlStub5, (void*)CurlStub6, (void*)CurlStub7
+};
+
+static bool HookCurlTarget(uintptr_t target, const char* module_name) {
+    if (!target) return false;
+    for (int i = 0; i < g_curlHookCount; ++i) {
+        if (g_curlTargets[i] == target) return true;   // already hooked
+    }
+    if (g_curlHookCount >= MAX_CURL_HOOKS) return false;
+    int idx = g_curlHookCount;
+    if (DobbyHook((void*)target, g_curlStubs[idx], (void**)&g_curlOrig[idx]) != 0) {
+        WriteLog(XOR("HOOK_FAIL"), module_name);
+        return false;
+    }
+    g_curlTargets[idx] = target;
+    g_curlHookCount++;
+    char log_buf[192];
+    snprintf(log_buf, sizeof(log_buf), XOR("Hooking curl_easy_setopt at 0x%lx (%s)"),
+             (unsigned long)target, module_name);
+    WriteLog(XOR("HOOK_SUCCESS"), log_buf);
+    return true;
 }
 
 // Hook: libc getaddrinfo (DNS)
@@ -279,17 +345,18 @@ static std::vector<ModuleSegment> GetSegments(const char* module_name) {
 // ----------------------------------------------------------------------------
 // Opcode Scanner for stripped lib (curl_easy_setopt symbol na mile to fallback)
 // ----------------------------------------------------------------------------
-static bool HookCurlByOpcode(const char* module_name) {
+static int ScanModuleCurl(const char* module_name) {
+    int hooks = 0;
     auto segments = GetSegments(module_name);
     for (const auto& seg : segments) {
         if (seg.perms[0] == 'r' && seg.perms[2] == 'x') {
             uint32_t* code = (uint32_t*)seg.start;
             size_t count = (seg.end - seg.start) / 4;
 
-            for (size_t i = 0; i + 4 < count; ++i) {
+            for (size_t i = 0; i + 8 < count; ++i) {
                 // MOV W1, #10002 (0x2712) or MOV X1, #10002
                 if (code[i] == 0x5284e241 || code[i] == 0xd284e241) {
-                    for (size_t j = 1; j <= 4; ++j) {
+                    for (size_t j = 1; j <= 8; ++j) {
                         uint32_t next_insn = code[i + j];
                         if ((next_insn & 0xFC000000) == 0x94000000) { // BL instruction
                             int32_t imm26 = (int32_t)(next_insn & 0x03FFFFFF);
@@ -297,20 +364,57 @@ static bool HookCurlByOpcode(const char* module_name) {
                                 imm26 |= 0xFC000000;
                             }
                             uintptr_t target_func = (uintptr_t)(&code[i + j]) + (imm26 * 4);
-
-                            char log_buf[128];
-                            snprintf(log_buf, sizeof(log_buf), XOR("Hooking curl_easy_setopt at 0x%lx"), (unsigned long)target_func);
-                            WriteLog(XOR("HOOK_SUCCESS"), log_buf);
-
-                            DobbyHook((void*)target_func, (void*)hooked_curl_easy_setopt, (void**)&orig_curl_easy_setopt);
-                            return true;
+                            if (HookCurlTarget(target_func, module_name)) hooks++;
+                            break;
                         }
                     }
                 }
             }
         }
     }
-    return false;
+    return hooks;
+}
+
+// Saare loaded .so modules me static curl copies dhoondo (ek lib tak seemit
+// nahi — license calls alag lib/curl copy se ja sakti hain).
+static int HookCurlEverywhere() {
+    std::vector<std::string> mods;
+    FILE* fp = fopen(XOR("/proc/self/maps"), "rt");
+    if (!fp) return 0;
+
+    char line[512];
+    while (fgets(line, sizeof(line), fp)) {
+        const char* p = line;
+        int spaces = 0;
+        while (*p && spaces < 5) {
+            if (*p == ' ') spaces++;
+            p++;
+        }
+        while (*p == ' ') p++;
+        if (*p != '/') continue;
+
+        std::string path(p);
+        size_t nl = path.find('\n');
+        if (nl != std::string::npos) path.erase(nl);
+        size_t del = path.find(XOR(" (deleted)"));
+        if (del != std::string::npos) path.erase(del);
+        size_t slash = path.find_last_of('/');
+        std::string base = (slash == std::string::npos) ? path : path.substr(slash + 1);
+        if (base.size() < 4 || base.compare(base.size() - 3, 3, XOR(".so")) != 0) continue;
+
+        bool dup = false;
+        for (size_t k = 0; k < mods.size(); ++k) {
+            if (mods[k] == base) { dup = true; break; }
+        }
+        if (!dup) mods.push_back(base);
+    }
+    fclose(fp);
+
+    int total = 0;
+    for (size_t k = 0; k < mods.size(); ++k) {
+        total += ScanModuleCurl(mods[k].c_str());
+    }
+    return total;
 }
 
 // ============================================================================
@@ -434,14 +538,21 @@ static void* MonitorThread(void*) {
         usleep(100000);
     }
 
-    // --- curl_easy_setopt: pehle global symbol, nahi mila to opcode scan ---
+    // --- curl_easy_setopt: global symbol + saari loaded libs ka opcode scan ---
     void* p_curl = DobbySymbolResolver(nullptr, XOR("curl_easy_setopt"));
     if (p_curl) {
         WriteLog(XOR("HOOK_SUCCESS"), XOR("Hooking curl_easy_setopt via symbol"));
-        DobbyHook(p_curl, (void*)hooked_curl_easy_setopt, (void**)&orig_curl_easy_setopt);
-    } else {
-        HookCurlByOpcode(g_targetLib.c_str());
+        HookCurlTarget((uintptr_t)p_curl, XOR("global"));
     }
+    // Game libs baad me load ho sakti hain — kuch passes tak rescan (dedupe).
+    int curlSites = 0;
+    for (int pass = 0; pass < 6; ++pass) {
+        curlSites += HookCurlEverywhere();
+        if (pass < 5) usleep(1000000);
+    }
+    char sites_buf[96];
+    snprintf(sites_buf, sizeof(sites_buf), XOR("curl hook sites: %d"), curlSites);
+    WriteLog(XOR("SYSTEM"), sites_buf);
 
     WriteLog(XOR("SYSTEM"), XOR("ArcRoot Engine Ready."));
     return nullptr;
