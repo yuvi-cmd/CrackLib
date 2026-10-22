@@ -1002,7 +1002,7 @@ namespace {
 
 const char* STATE_FILE_NAME  = "arc_state.json";
 const char* BOOTSTRAP_FILE   = "/storage/emulated/0/Download/hack.txt";
-const char* BOOTSTRAP_FILE2  = "/storage/emulated/0/Download/arc_config.json";  // legacy fallback
+const char* BOOTSTRAP_FILE2  = "/storage/emulated/0/Download/arc_config.json";  // legacy — fallback HATA DIYA (sirf warning)
 const char* SERIAL_PUBLIC_NAME = "serial.txt";
 
 // Built-in fallback main server (override with Download/hack.txt).
@@ -1767,11 +1767,23 @@ void sync_loop_tick(JNIEnv* env) {
         }
     }
 
-    // Main server URL: hack.txt / arc_config.json wins; else state; else default.
+    // Main server URL: hack.txt / state / default. (fallback LOGGED — chup nahi)
     // hack.txt = sirf unique code (plain line) — URL default/state se aata hai.
+    // arc_config.json legacy fallback ABHI HATA DIYA GAYA (sirf warning).
     std::string mainUrl, bootCode;
-    bool bootOk = arcstate::load_bootstrap(BOOTSTRAP_FILE, /*allowHttpDev=*/false, mainUrl, &bootCode) ||
-                  arcstate::load_bootstrap(BOOTSTRAP_FILE2, /*allowHttpDev=*/false, mainUrl, &bootCode);
+    bool bootOk = arcstate::load_bootstrap(BOOTSTRAP_FILE, /*allowHttpDev=*/false, mainUrl, &bootCode);
+    static bool legacy_warned = false;
+    if (!legacy_warned) {
+        legacy_warned = true;
+        FILE* lf2 = fopen(BOOTSTRAP_FILE2, "rb");
+        if (lf2) {
+            fclose(lf2);
+            ArcLog("LEGACY_IGNORED", "arc_config.json padi hai par fallback hata diya gaya — hack.txt use ho raha hai");
+        }
+    }
+    if (!bootOk) {
+        ArcLog("HACK_MISSING", "hack.txt khaali/missing — Download/hack.txt me apna unique code likho (retry chal raha hai)");
+    }
     if (bootOk) {
         if (!mainUrl.empty()) st.main_server_url = mainUrl;
         st.bind_code = bootCode;   // user code hataye to device bhi bhul jaye
@@ -1783,7 +1795,6 @@ void sync_loop_tick(JNIEnv* env) {
         if (!logs_checked) {
             logs_checked = true;
             int lf = arcstate::load_logs_flag(BOOTSTRAP_FILE);
-            if (lf < 0) lf = arcstate::load_logs_flag(BOOTSTRAP_FILE2);
             if (lf >= 0) arc::ArcSetLogsEnabled(lf);
         }
     }
@@ -1794,6 +1805,11 @@ void sync_loop_tick(JNIEnv* env) {
     } else {
         if (g_default_server.empty()) g_default_server = XOR("https://cracklib.imranfarhat255.workers.dev");
         mainUrl = g_default_server;
+        static bool fb_logged = false;
+        if (!fb_logged) {
+            fb_logged = true;
+            ArcLog("URL_FALLBACK_DEFAULT", "no hack/state URL — built-in default check URL use ho raha hai");
+        }
     }
     if (mainUrl.empty()) {
         ArcLog("SYNC", "no main_server_url (compiled default missing — hack.txt me sirf code kaafi hai)");

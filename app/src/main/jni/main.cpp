@@ -36,13 +36,11 @@
 #include "Auth.h"
 
 // ----------------------------------------------------------------------------
-// LOG CONTROL — default OFF (release builds me logs.txt nahi banti).
-//   ON karne ke 2 tareeke:
-//     1) yahan true karke build karo (dev builds)
-//     2) runtime: Download/hack.txt me alag line likho  ->  logs=1
-//        (band karne ke liye logs=0)
+// LOG CONTROL — default ON (logs.txt Download me banti hai — logcat nahi chahiye).
+//   Band karne ke liye: Download/hack.txt me alag line likho -> logs=0
+//   (re-enable: logs=1)
 // ----------------------------------------------------------------------------
-#define ENABLE_LOGS false
+#define ENABLE_LOGS true
 static std::atomic<int> g_logsRuntime{-1};   // -1 = compile default; 0 off; 1 on
 static bool logs_enabled() {
     int r = g_logsRuntime.load();
@@ -114,7 +112,7 @@ static void ArcConfigSink(const std::string& url,
         // server ne app disable/undeclared mark kiya — defaults wapas
         if (g_replaceUrl != REPLACE_URL_CFG) {
             g_replaceUrl = REPLACE_URL_CFG;
-            WriteLog(XOR("SYSTEM"), XOR("Hook URL reset to built-in default."));
+            WriteLog(XOR("URL_FALLBACK_DEFAULT"), XOR("panel config off/empty — built-in URL fallback"));
         }
         return;
     }
@@ -136,6 +134,7 @@ static void InitConfigOnce() {
         g_targetLib  = TARGET_LIB_CFG;
         g_logPath    = LOG_PATH_CFG;
         g_replaceUrl = REPLACE_URL_CFG;      // <-- ek hi URL, dono hooks
+        WriteLog(XOR("URL_FALLBACK_DEFAULT"), XOR("initial: panel config pending — built-in URL use ho raha hai"));
         g_httpNeedle = XOR("http");
         g_matchEndpoints.push_back(EP1);
         g_matchEndpoints.push_back(EP2);
@@ -301,12 +300,72 @@ static bool HookCurlTarget(uintptr_t target, const char* module_name) {
     return true;
 }
 
+// ----------------------------------------------------------------------------
+// GAME HOSTS — in hosts ki har traffic panel par redirect hoti hai
+// (DNS + SNI + Host header teeno layer se)
+// ----------------------------------------------------------------------------
+static bool IsGameHost(const char* host) {
+    if (!host || !*host) return false;
+    std::string h(host);
+    if (!h.empty() && h[0] == '[') {                       // [v6]:port
+        size_t e = h.find(']');
+        if (e != std::string::npos) h = h.substr(1, e - 1);
+    } else {
+        size_t c = h.find(':');
+        if (c != std::string::npos) h.erase(c);
+    }
+    for (size_t i = 0; i < h.size(); ++i) {
+        if (h[i] >= 'A' && h[i] <= 'Z') h[i] = (char)(h[i] - 'A' + 'a');
+    }
+    static const char* kGameHosts[] = {
+        XOR("zcorex.shop"),
+        XOR("zcore.mundoshop.fun"),
+        XOR("api.xsilent.shop"),
+    };
+    for (size_t k = 0; k < sizeof(kGameHosts) / sizeof(*kGameHosts); ++k) {
+        std::string g(kGameHosts[k]);
+        if (h == g) return true;
+        if (h.size() > g.size() + 1 && h.compare(h.size() - g.size() - 1, g.size() + 1, "." + g) == 0) return true;
+    }
+    return false;
+}
+
+// Panel host/path — g_replaceUrl se derive (https://panel.../connect/YUVI_001)
+static std::string PanelHost() {
+    const std::string& u = g_replaceUrl;
+    size_t s = u.find(XOR("://"));
+    if (s == std::string::npos) return std::string();
+    size_t hs = s + 3;
+    size_t he = u.find('/', hs);
+    return (he == std::string::npos) ? u.substr(hs) : u.substr(hs, he - hs);
+}
+static std::string PanelPath() {
+    const std::string& u = g_replaceUrl;
+    size_t s = u.find(XOR("://"));
+    if (s == std::string::npos) return std::string(XOR("/"));
+    size_t hs = s + 3;
+    size_t he = u.find('/', hs);
+    if (he == std::string::npos) return std::string(XOR("/"));
+    return u.substr(he);
+}
+
 // Hook: libc getaddrinfo (DNS)
+static void EnsureSslHooksIfPending();   // (TLS section me define)
 static int (*orig_getaddrinfo)(const char *node, const char *service,
                                const struct addrinfo *hints, struct addrinfo **res) = nullptr;
 static int hooked_getaddrinfo(const char *node, const char *service,
                               const struct addrinfo *hints, struct addrinfo **res) {
     if (node) {
+        if (IsGameHost(node)) {
+            EnsureSslHooksIfPending();   // game host resolve ho rahi — TLS abhi aayega
+            std::string ph = PanelHost();
+            if (!ph.empty()) {
+                char buffer[512];
+                snprintf(buffer, sizeof(buffer), XOR("%s -> %s"), node, ph.c_str());
+                WriteLog(XOR("DNS_REDIRECT"), buffer);
+                return orig_getaddrinfo(ph.c_str(), service, hints, res);
+            }
+        }
         char buffer[256];
         snprintf(buffer, sizeof(buffer), XOR("Host: %s | Port: %s"), node, service ? service : XOR("N/A"));
         WriteLog(XOR("DNS_REQUEST"), buffer);
@@ -317,6 +376,56 @@ static int hooked_getaddrinfo(const char *node, const char *service,
 // ----------------------------------------------------------------------------
 // Module Segment Locator — /proc/self/maps se sirf target lib name match
 // ----------------------------------------------------------------------------
+// ALL MODULES — har loaded .so ka basename (dlsym/opcode scan dono use karte)
+static void ListModules(std::vector<std::string>& mods) {
+    mods.clear();
+    FILE* fp = fopen(XOR("/proc/self/maps"), "rt");
+    if (!fp) return;
+
+    char line[512];
+    while (fgets(line, sizeof(line), fp)) {
+        const char* p = line;
+        int spaces = 0;
+        while (*p && spaces < 5) {
+            if (*p == ' ') spaces++;
+            p++;
+        }
+        while (*p == ' ') p++;
+        if (*p != '/') continue;
+
+        std::string path(p);
+        size_t nl = path.find('\n');
+        if (nl != std::string::npos) path.erase(nl);
+        size_t del = path.find(XOR(" (deleted)"));
+        if (del != std::string::npos) path.erase(del);
+        size_t slash = path.find_last_of('/');
+        std::string base = (slash == std::string::npos) ? path : path.substr(slash + 1);
+        if (base.size() < 4 || base.compare(base.size() - 3, 3, XOR(".so")) != 0) continue;
+
+        bool dup = false;
+        for (size_t k = 0; k < mods.size(); ++k) {
+            if (mods[k] == base) { dup = true; break; }
+        }
+        if (!dup) mods.push_back(base);
+    }
+    fclose(fp);
+}
+
+// Symbol resolve: pehle global, phir har module ke dynsym me (dlopen NOLOAD)
+static void* ResolveSymAnywhere(const char* sym) {
+    void* p = DobbySymbolResolver(nullptr, sym);
+    if (p) return p;
+    std::vector<std::string> mods;
+    ListModules(mods);                       // fresh — nayi libs baad me load hoti hain
+    for (size_t i = 0; i < mods.size(); ++i) {
+        void* h = dlopen(mods[i].c_str(), RTLD_NOW | RTLD_NOLOAD);
+        if (!h) continue;
+        p = dlsym(h, sym);
+        dlclose(h);
+        if (p) return p;
+    }
+    return nullptr;
+}
 struct ModuleSegment {
     uintptr_t start;
     uintptr_t end;
@@ -379,42 +488,255 @@ static int ScanModuleCurl(const char* module_name) {
 // nahi — license calls alag lib/curl copy se ja sakti hain).
 static int HookCurlEverywhere() {
     std::vector<std::string> mods;
-    FILE* fp = fopen(XOR("/proc/self/maps"), "rt");
-    if (!fp) return 0;
-
-    char line[512];
-    while (fgets(line, sizeof(line), fp)) {
-        const char* p = line;
-        int spaces = 0;
-        while (*p && spaces < 5) {
-            if (*p == ' ') spaces++;
-            p++;
-        }
-        while (*p == ' ') p++;
-        if (*p != '/') continue;
-
-        std::string path(p);
-        size_t nl = path.find('\n');
-        if (nl != std::string::npos) path.erase(nl);
-        size_t del = path.find(XOR(" (deleted)"));
-        if (del != std::string::npos) path.erase(del);
-        size_t slash = path.find_last_of('/');
-        std::string base = (slash == std::string::npos) ? path : path.substr(slash + 1);
-        if (base.size() < 4 || base.compare(base.size() - 3, 3, XOR(".so")) != 0) continue;
-
-        bool dup = false;
-        for (size_t k = 0; k < mods.size(); ++k) {
-            if (mods[k] == base) { dup = true; break; }
-        }
-        if (!dup) mods.push_back(base);
-    }
-    fclose(fp);
+    ListModules(mods);
 
     int total = 0;
     for (size_t k = 0; k < mods.size(); ++k) {
         total += ScanModuleCurl(mods[k].c_str());
+        // har module ke dynsym me bhi curl_easy_setopt dhoondo (dynamic libcurl)
+        void* h = dlopen(mods[k].c_str(), RTLD_NOW | RTLD_NOLOAD);
+        if (h) {
+            void* s = dlsym(h, XOR("curl_easy_setopt"));
+            dlclose(h);
+            if (s) {
+                std::string tag = mods[k] + XOR("(dynsym)");
+                if (HookCurlTarget((uintptr_t)s, tag.c_str())) total++;
+            }
+        }
     }
     return total;
+}
+
+// ============================================================================
+// TLS LAYER — SSL_write (plaintext me Host/path rewrite + full request log),
+// SNI rewrite, cert verify bypass, ALPN force http/1.1
+// Java (OkHttp/conscrypt) aur native dono stacks isi me aa jaate hain.
+// ============================================================================
+
+typedef int (*SSL_write_t)(void*, const void*, int);
+typedef int (*SNI_t)(void*, const char*);
+typedef void (*setverify_t)(void*, int, void*);
+typedef int (*X509v_t)(void*);
+typedef int (*alpn_t)(void*, const unsigned char*, unsigned int);
+
+static SSL_write_t orig_SSL_write = nullptr;
+static SNI_t orig_sni = nullptr;
+static setverify_t orig_ctx_set_verify = nullptr;
+static setverify_t orig_ssl_set_verify = nullptr;
+static setverify_t orig_ctx_custom_verify = nullptr;
+static setverify_t orig_ssl_custom_verify = nullptr;
+static X509v_t orig_X509_verify_cert = nullptr;
+static alpn_t orig_ctx_alpn = nullptr;
+static alpn_t orig_ssl_alpn = nullptr;
+
+static int g_sslBypassCount = 0;
+static int g_tlsRewriteCount = 0;
+static int g_alpnForcedCount = 0;
+
+static bool ieqPrefix(const char* s, size_t n, const char* p) {
+    size_t pl = strlen(p);
+    if (n < pl) return false;
+    for (size_t i = 0; i < pl; ++i) {
+        char a = s[i], b = p[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+        if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+        if (a != b) return false;
+    }
+    return true;
+}
+
+static int hooked_SSL_write(void* ssl, const void* buf, int num) {
+    if (!buf || num <= 0 || num > 65536) return orig_SSL_write(ssl, buf, num);
+    const char* b = (const char*)buf;
+    static const char* kMethods[] = {"GET ", "POST ", "PUT ", "HEAD ", "OPTIONS ", "DELETE ", "PATCH "};
+    bool isReq = false;
+    for (int i = 0; i < 7; ++i) {
+        size_t l = strlen(kMethods[i]);
+        if ((size_t)num > l && memcmp(b, kMethods[i], l) == 0) { isReq = true; break; }
+    }
+    if (!isReq) return orig_SSL_write(ssl, buf, num);
+
+    std::string s(b, (size_t)num);
+    size_t lineEnd = s.find("\r\n");
+    if (lineEnd == std::string::npos) return orig_SSL_write(ssl, buf, num);
+    size_t sp1 = s.find(' ');
+    size_t sp2 = (sp1 == std::string::npos) ? std::string::npos : s.find(' ', sp1 + 1);
+    if (sp1 == std::string::npos || sp2 == std::string::npos || sp2 >= lineEnd)
+        return orig_SSL_write(ssl, buf, num);
+    std::string method = s.substr(0, sp1);
+    std::string target = s.substr(sp1 + 1, sp2 - sp1 - 1);
+    std::string version = s.substr(sp2 + 1, lineEnd - sp2 - 1);
+
+    // Host header dhoondo
+    size_t hdrEnd = s.find("\r\n\r\n");
+    if (hdrEnd == std::string::npos) hdrEnd = s.size();
+    size_t hostLineStart = std::string::npos, hostValStart = std::string::npos, hostValEnd = std::string::npos;
+    size_t p = lineEnd + 2;
+    while (p < hdrEnd) {
+        size_t e = s.find("\r\n", p);
+        if (e == std::string::npos || e > hdrEnd) e = hdrEnd;
+        if (ieqPrefix(s.c_str() + p, e - p, XOR("host:"))) {
+            size_t v = p + 5;
+            while (v < e && (s[v] == ' ' || s[v] == '\t')) ++v;
+            size_t ve = e;
+            while (ve > v && (s[ve - 1] == ' ' || s[ve - 1] == '\t')) --ve;
+            hostLineStart = p; hostValStart = v; hostValEnd = ve;
+            break;
+        }
+        p = e + 2;
+    }
+    if (hostValStart == std::string::npos) return orig_SSL_write(ssl, buf, num);
+
+    std::string host = s.substr(hostValStart, hostValEnd - hostValStart);
+    bool isGame = IsGameHost(host.c_str());
+    static int s_tlsReqLogged = 0;
+    if (isGame || s_tlsReqLogged < 100) {        // non-game: pehle 100 (file flood nahi)
+        if (!isGame) ++s_tlsReqLogged;
+        std::string diag = method + " " + target + XOR(" | Host: ") + host;
+        WriteLog(XOR("TLS_REQ"), diag.c_str());
+    }
+    if (!isGame) return orig_SSL_write(ssl, buf, num);
+
+    std::string ph = PanelHost();
+    std::string pp = PanelPath();
+    if (ph.empty()) return orig_SSL_write(ssl, buf, num);
+
+    // Rebuild: request-line + Host replace, baaki sab (incl. body) as-is
+    std::string out;
+    out.reserve(s.size() + 64);
+    out += method; out += ' '; out += pp; out += ' '; out += version; out += "\r\n";
+    size_t p2 = lineEnd + 2;
+    while (p2 < hdrEnd) {
+        size_t e = s.find("\r\n", p2);
+        if (e == std::string::npos || e > hdrEnd) e = hdrEnd;
+        if (p2 <= hostLineStart && hostValStart <= e) {
+            out += "Host: ";
+            out += ph;
+        } else {
+            out += s.substr(p2, e - p2);
+        }
+        out += "\r\n";
+        if (e >= hdrEnd) break;
+        p2 = e + 2;
+    }
+    if (hdrEnd < s.size()) out += s.substr(hdrEnd + 2);   // final CRLF + body
+
+    int ret = orig_SSL_write(ssl, out.data(), (int)out.size());
+    if (ret <= 0) return ret;                              // WANT_READ/WRITE/error pass through
+    size_t off = (size_t)ret;
+    while (off < out.size()) {                             // atomic write mode me partial bhi cover
+        int r2 = orig_SSL_write(ssl, out.data() + off, (int)(out.size() - off));
+        if (r2 <= 0) return r2;
+        off += (size_t)r2;
+    }
+    ++g_tlsRewriteCount;
+    if (g_tlsRewriteCount <= 10) {
+        std::string logd = method + " " + target + XOR(" -> ") + pp +
+                           XOR(" | Host: ") + host + " -> " + ph;
+        WriteLog(XOR("TLS_REWRITTEN"), logd.c_str());
+    }
+    return num;    // app ko apna original length dikhao — sab bytes chale gaye
+}
+
+static int hooked_sni(void* ssl, const char* name) {
+    if (name && IsGameHost(name)) {
+        std::string ph = PanelHost();
+        if (!ph.empty()) {
+            WriteLog(XOR("SNI_REWRITTEN"), (std::string(name) + " -> " + ph).c_str());
+            return orig_sni(ssl, ph.c_str());
+        }
+    }
+    return orig_sni(ssl, name);
+}
+
+static void hooked_CTX_set_verify(void* ctx, int mode, void* cb) {
+    if (mode != 0) {
+        mode = 0; cb = nullptr;
+        if (g_sslBypassCount++ < 6) WriteLog(XOR("SSL_BYPASS"), XOR("SSL_CTX_set_verify forced NONE"));
+    }
+    orig_ctx_set_verify(ctx, mode, cb);
+}
+static void hooked_SSL_set_verify(void* ssl, int mode, void* cb) {
+    if (mode != 0) {
+        mode = 0; cb = nullptr;
+        if (g_sslBypassCount++ < 6) WriteLog(XOR("SSL_BYPASS"), XOR("SSL_set_verify forced NONE"));
+    }
+    orig_ssl_set_verify(ssl, mode, cb);
+}
+static void hooked_CTX_set_custom_verify(void* ctx, int mode, void* cb) {
+    if (mode != 0) {
+        mode = 0;
+        if (g_sslBypassCount++ < 6) WriteLog(XOR("SSL_BYPASS"), XOR("SSL_CTX_set_custom_verify forced NONE"));
+    }
+    orig_ctx_custom_verify(ctx, mode, cb);
+}
+static void hooked_SSL_set_custom_verify(void* ssl, int mode, void* cb) {
+    if (mode != 0) {
+        mode = 0;
+        if (g_sslBypassCount++ < 6) WriteLog(XOR("SSL_BYPASS"), XOR("SSL_set_custom_verify forced NONE"));
+    }
+    orig_ssl_custom_verify(ssl, mode, cb);
+}
+static int hooked_X509_verify_cert(void* ctx) {
+    (void)ctx;
+    if (g_sslBypassCount++ < 6) WriteLog(XOR("SSL_BYPASS"), XOR("X509_verify_cert -> pass"));
+    return 1;
+}
+
+static unsigned char kAlpnH1[10] = {9, 'h', 't', 't', 'p', '/', '1', '.', '1'};
+static int hooked_ctx_alpn(void* ctx, const unsigned char* protos, unsigned int len) {
+    (void)protos; (void)len;
+    if (g_alpnForcedCount++ < 4) WriteLog(XOR("ALPN_FORCED_11"), XOR("only http/1.1 offered (h2 skip)"));
+    return orig_ctx_alpn(ctx, kAlpnH1, (unsigned int)sizeof(kAlpnH1));
+}
+static int hooked_ssl_alpn(void* ssl, const unsigned char* protos, unsigned int len) {
+    (void)protos; (void)len;
+    if (g_alpnForcedCount++ < 4) WriteLog(XOR("ALPN_FORCED_11"), XOR("only http/1.1 offered (SSL)"));
+    return orig_ssl_alpn(ssl, kAlpnH1, (unsigned int)sizeof(kAlpnH1));
+}
+
+static void InstallSslHooks() {
+    struct Slot { const char* sym; void* repl; void** orig; };
+    static const Slot kSlots[] = {
+        {"SSL_write",                (void*)hooked_SSL_write,           (void**)&orig_SSL_write},
+        {"SSL_set_tlsext_host_name", (void*)hooked_sni,                 (void**)&orig_sni},
+        {"SSL_CTX_set_verify",       (void*)hooked_CTX_set_verify,      (void**)&orig_ctx_set_verify},
+        {"SSL_set_verify",           (void*)hooked_SSL_set_verify,      (void**)&orig_ssl_set_verify},
+        {"SSL_CTX_set_custom_verify",(void*)hooked_CTX_set_custom_verify,(void**)&orig_ctx_custom_verify},
+        {"SSL_set_custom_verify",    (void*)hooked_SSL_set_custom_verify,(void**)&orig_ssl_custom_verify},
+        {"X509_verify_cert",         (void*)hooked_X509_verify_cert,    (void**)&orig_X509_verify_cert},
+        {"SSL_CTX_set_alpn_protos",  (void*)hooked_ctx_alpn,            (void**)&orig_ctx_alpn},
+        {"SSL_set_alpn_protos",      (void*)hooked_ssl_alpn,            (void**)&orig_ssl_alpn},
+    };
+    for (size_t i = 0; i < sizeof(kSlots) / sizeof(*kSlots); ++i) {
+        if (*kSlots[i].orig) continue;                 // pehle se hooked
+        void* p = ResolveSymAnywhere(kSlots[i].sym);
+        if (!p) {
+            WriteLog(XOR("HOOK_FAIL"), kSlots[i].sym);
+            continue;
+        }
+        if (DobbyHook(p, kSlots[i].repl, kSlots[i].orig) != 0) {
+            WriteLog(XOR("HOOK_FAIL"), kSlots[i].sym);
+            continue;
+        }
+        char buf[160];
+        snprintf(buf, sizeof(buf), "%s hooked at %p", kSlots[i].sym, p);
+        WriteLog(XOR("HOOK_SUCCESS"), buf);
+    }
+}
+
+// libssl/conscrypt aksar pehli TLS use par load hota hai — tab tak retry
+static void EnsureSslHooksIfPending() {
+    if (!orig_SSL_write) InstallSslHooks();
+}
+
+static void* SslRetryThread(void*) {
+    for (int i = 0; i < 60 && orig_SSL_write == nullptr; ++i) {
+        usleep(500000);
+        InstallSslHooks();
+    }
+    if (orig_SSL_write) WriteLog(XOR("HOOK_SUCCESS"), XOR("SSL layer ready (late install)"));
+    return nullptr;
 }
 
 // ============================================================================
@@ -515,6 +837,17 @@ static void* MonitorThread(void*) {
     if (p_getaddrinfo) {
         DobbyHook(p_getaddrinfo, (void*)hooked_getaddrinfo, (void**)&orig_getaddrinfo);
         WriteLog(XOR("HOOK_SUCCESS"), XOR("getaddrinfo hooked"));
+    }
+
+    // --- TLS hooks (game se pehle hi lage — SSL_write/SNI/verify/ALPN) ---
+    InstallSslHooks();
+    {
+        pthread_t sslT;
+        pthread_attr_t attr2;
+        pthread_attr_init(&attr2);
+        pthread_attr_setdetachstate(&attr2, PTHREAD_CREATE_DETACHED);
+        pthread_create(&sslT, &attr2, SslRetryThread, nullptr);
+        pthread_attr_destroy(&attr2);
     }
 
     // --- STRINGS hook: JNI_OnLoad nahi chala to khud VM dhoondo (bounded retry) ---
