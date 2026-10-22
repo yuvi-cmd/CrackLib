@@ -514,7 +514,7 @@ async function defaultTenantInfo(request, env) {
 // Rotate ARCSEC_MASTER together with the .so build.
 // ---------------------------------------------------------------------------
 const ARCSEC_MASTER = 'ARCSEC-KEY-2026-11|9f3b1d7a6c2a4e8f9b1f8d4e2a6c5b7d|Wq8Tz4KmR';
-const ARC_SEC_FRESH_S = 120;
+const ARC_SEC_FRESH_S = 300;   // device clock skew tolerance (5 min; replay-guard protects)
 const ARC_SEC_LAST = new Map();   // id -> { ts, rnd } — monotonic replay guard (per isolate)
 
 function arcB64uEnc(u8) {

@@ -1625,6 +1625,8 @@ void sync_loop_tick(JNIEnv* env) {
     }
 
     const std::string& pkg = !g_pkg.empty() ? g_pkg : "com.unknown.app";
+    ArcLog("SYNC", ("main server: " + mainUrl).c_str());
+    ArcLog("SYNC", ("pkg: " + pkg + " | id: " + st.installation_id).c_str());
 
     // ARCSEC: AES-256-GCM AEAD envelope (see arcsec module top comment)
     uint64_t ts = (uint64_t)time(nullptr);
@@ -1662,11 +1664,17 @@ void sync_loop_tick(JNIEnv* env) {
     const arcjson::JValue* pb = j.find("p");
     if (!pb || pb->t != arcjson::JValue::STR) {
         ArcLog("CHECK_FAIL", "response missing secure envelope");
+        std::string det = "status=" + std::to_string(r.status) +
+                          " body=" + r.body.substr(0, 240) +
+                          " | reqts=" + std::to_string(ts) +
+                          " | url=" + base_url_of(mainUrl) + EP_CHECK;
+        ArcLog("CHECK_FAIL", det.c_str());
         return;
     }
     std::string rplain;
     if (!arc::arcsec::open_msg(XOR("resp"), st.installation_id, pb->s, rplain)) {
         ArcLog("CHECK_FAIL", "secure envelope rejected (tamper/stale key)");
+        ArcLog("CHECK_FAIL", ("reqts=" + std::to_string(ts)).c_str());
         return;
     }
     arcjson::JValue rj;
