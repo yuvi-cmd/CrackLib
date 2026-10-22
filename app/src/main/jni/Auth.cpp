@@ -833,7 +833,8 @@ bool load_state(const char* path, State& out) {
   out.main_server_url = j.str("main_server_url");
   out.last_url        = j.str("last_url");
   out.last_lib        = j.str("last_lib");
-  out.serial_pub      = j.str("serial_pub");
+  out.synced          = j.boolean("synced", false);
+  // purana state file me "serial_pub" tha — legacy key ab ignore, synced hi master
   out.hook_enabled    = j.boolean("hook_enabled", false);
   return true;
 }
@@ -848,7 +849,7 @@ bool save_state(const char* path, const State& st) {
   if (!st.main_server_url.empty()) { body += ",\"main_server_url\":"; body += arcjson::escape(st.main_server_url); }
   if (!st.last_url.empty())        { body += ",\"last_url\":";       body += arcjson::escape(st.last_url); }
   if (!st.last_lib.empty())        { body += ",\"last_lib\":";       body += arcjson::escape(st.last_lib); }
-  if (!st.serial_pub.empty())      { body += ",\"serial_pub\":";     body += arcjson::escape(st.serial_pub); }
+  if (st.synced)                   { body += ",\"synced\":true"; }
   body += ",\"hook_enabled\":";
   body += (st.hook_enabled ? "true" : "false");
   body += "}";
@@ -1312,6 +1313,141 @@ bool publish_serial_public(JNIEnv* env, const std::string& installationId) {
     return arcstate::export_serial_file(legacy.c_str(), installationId);
 }
 
+// serial*.txt Download me hai? (user delete kar de to wapas banega —
+// jab tak server sync na ho; sync ke baad delete hamesha ke liye)
+static bool serial_public_exists(JNIEnv* env) {
+    resolve_downloads_dir();
+    if (sdk_int(env) < 29) {
+        std::string legacy = g_downloads_dir + "/";
+        legacy += SERIAL_PUBLIC_NAME;
+        struct stat sb;
+        return stat(legacy.c_str(), &sb) == 0;
+    }
+    if (!env || env->PushLocalFrame(64) != 0) return false;   // unsure -> re-export try
+    bool exists = false;
+    do {
+        jclass at = find_class(env, "android/app/ActivityThread");
+        jmethodID cur = mid_s(env, at, "currentApplication",
+                              "()Landroid/app/Application;");
+        if (!at || !cur) break;
+        jobject app = env->CallStaticObjectMethod(at, cur);
+        jni_clear(env);
+        if (!app) break;
+        jclass appCls = env->GetObjectClass(app);
+        jmethodID mRes = mid(env, appCls, "getContentResolver",
+                             "()Landroid/content/ContentResolver;");
+        jobject resolver = mRes ? env->CallObjectMethod(app, mRes) : nullptr;
+        jni_clear(env);
+        if (!resolver) break;
+        jclass resCls = env->GetObjectClass(resolver);
+        jclass dlCls = find_class(env, "android/provider/MediaStore$Downloads");
+        jfieldID fUri = dlCls ? env->GetStaticFieldID(dlCls, "CONTENT_URI",
+                                                      "Landroid/net/Uri;") : nullptr;
+        jobject dUri = (dlCls && fUri) ? env->GetStaticObjectField(dlCls, fUri) : nullptr;
+        jni_clear(env);
+        if (!dUri) break;
+
+        jclass strCls = env->FindClass("java/lang/String");
+        if (!strCls) break;
+        jobjectArray proj = env->NewObjectArray(1, strCls, env->NewStringUTF("_id"));
+        bool r = (sdk_int(env) >= 30) && !g_pkg.empty();
+        const char* selCh = r
+            ? "_display_name LIKE ? AND relative_path = ? AND owner_package_name = ?"
+            : "_display_name LIKE ? AND relative_path = ?";
+        jstring selS = env->NewStringUTF(selCh);
+        jobjectArray args = env->NewObjectArray(r ? 3 : 2, strCls, nullptr);
+        if (!proj || !selS || !args) break;
+        env->SetObjectArrayElement(args, 0, env->NewStringUTF("serial%"));
+        env->SetObjectArrayElement(args, 1, env->NewStringUTF("Download/"));
+        if (r) {
+            jstring p = std_to_jstr(env, g_pkg);
+            env->SetObjectArrayElement(args, 2, p);
+            env->DeleteLocalRef(p);
+        }
+        jmethodID mQ = mid(env, resCls, "query",
+            "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;");
+        jobject curs = mQ ? env->CallObjectMethod(resolver, mQ, dUri, proj, selS, args, nullptr)
+                          : nullptr;
+        jni_clear(env);
+        if (!curs) break;
+        jclass curCls = env->GetObjectClass(curs);
+        jmethodID mF = mid(env, curCls, "moveToFirst", "()Z");
+        jboolean mv = mF ? env->CallBooleanMethod(curs, mF) : JNI_FALSE;
+        jni_clear(env);
+        exists = (mv == JNI_TRUE);
+        jmethodID mC = mid(env, curCls, "close", "()V");
+        if (mC) { env->CallVoidMethod(curs, mC); jni_clear(env); }
+    } while (0);
+    env->PopLocalFrame(nullptr);
+    return exists;
+}
+
+// sync ke baad: Download se serial*.txt delete (privacy — UUID registered,
+// public Download me bakchodi na rahe). Purani copies (1),(2) bhi cover.
+static bool serial_public_delete(JNIEnv* env) {
+    resolve_downloads_dir();
+    if (sdk_int(env) < 29) {
+        std::string legacy = g_downloads_dir + "/";
+        legacy += SERIAL_PUBLIC_NAME;
+        struct stat sb;
+        if (stat(legacy.c_str(), &sb) == 0) unlink(legacy.c_str());
+        return true;
+    }
+    if (!env || env->PushLocalFrame(64) != 0) return false;
+    bool ok = false;
+    do {
+        jclass at = find_class(env, "android/app/ActivityThread");
+        jmethodID cur = mid_s(env, at, "currentApplication",
+                              "()Landroid/app/Application;");
+        if (!at || !cur) break;
+        jobject app = env->CallStaticObjectMethod(at, cur);
+        jni_clear(env);
+        if (!app) break;
+        jclass appCls = env->GetObjectClass(app);
+        jmethodID mRes = mid(env, appCls, "getContentResolver",
+                             "()Landroid/content/ContentResolver;");
+        jobject resolver = mRes ? env->CallObjectMethod(app, mRes) : nullptr;
+        jni_clear(env);
+        if (!resolver) break;
+        jclass resCls = env->GetObjectClass(resolver);
+        jclass dlCls = find_class(env, "android/provider/MediaStore$Downloads");
+        jfieldID fUri = dlCls ? env->GetStaticFieldID(dlCls, "CONTENT_URI",
+                                                      "Landroid/net/Uri;") : nullptr;
+        jobject dUri = (dlCls && fUri) ? env->GetStaticObjectField(dlCls, fUri) : nullptr;
+        jni_clear(env);
+        if (!dUri) break;
+
+        bool r = (sdk_int(env) >= 30) && !g_pkg.empty();
+        const char* selCh = r
+            ? "_display_name LIKE ? AND relative_path = ? AND owner_package_name = ?"
+            : "_display_name LIKE ? AND relative_path = ?";
+        jstring selS = env->NewStringUTF(selCh);
+        jclass strCls = env->FindClass("java/lang/String");
+        if (!selS || !strCls) break;
+        jobjectArray args = env->NewObjectArray(r ? 3 : 2, strCls, nullptr);
+        if (!args) break;
+        jstring s0 = env->NewStringUTF("serial%");
+        env->SetObjectArrayElement(args, 0, s0);
+        env->DeleteLocalRef(s0);
+        jstring s1 = env->NewStringUTF("Download/");
+        env->SetObjectArrayElement(args, 1, s1);
+        env->DeleteLocalRef(s1);
+        if (r) {
+            jstring p = std_to_jstr(env, g_pkg);
+            env->SetObjectArrayElement(args, 2, p);
+            env->DeleteLocalRef(p);
+        }
+        jmethodID mD = mid(env, resCls, "delete",
+            "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I");
+        if (!mD) break;
+        env->CallIntMethod(resolver, mD, dUri, selS, args);
+        jni_clear(env);
+        ok = true;   // 0 rows fine — file already gone mana ja sakta hai
+    } while (0);
+    env->PopLocalFrame(nullptr);
+    return ok;
+}
+
 // --------------------------------------------------------------------------
 // HTTP: HttpURLConnection. Call on an attached thread.
 // --------------------------------------------------------------------------
@@ -1457,18 +1593,20 @@ void sync_loop_tick(JNIEnv* env) {
     }
     arcstate::save_state(stateFile.c_str(), st);        // atomic 0600
 
-    // Public serial export: sirf ek baar (MediaStore duplicate-spam fix).
-    // Fail hone par agli cycle retry; success ke baad flag → same UUID ka
-    // naya serial (1).txt, (2).txt... nahi banta.
-    if (st.serial_pub != st.installation_id) {
-        ArcLog("SYNC", "serial export: Download/serial.txt likh raha hun...");
-        if (publish_serial_public(env, st.installation_id)) {
-            ArcLog("SYNC", ("serial.txt exported: installation_id=" + st.installation_id).c_str());
-            st.serial_pub = st.installation_id;
-            arcstate::save_state(stateFile.c_str(), st);
-        } else {
-            ArcLog("SYNC_FAIL", "serial export failed (Downloads me permission/MediaStore) — agli cycle retry");
+    // Public serial: sync tak zinda rakho, sync ke baad fino.
+    // - !synced: file missing (user ne delete ki) -> (re)export
+    // - synced:  file delete (UUID server pe registered; public Download wapas)
+    if (!st.synced) {
+        if (!serial_public_exists(env)) {
+            ArcLog("SYNC", "serial.txt missing — wapas likh raha hun (sync tak zinda)");
+            if (publish_serial_public(env, st.installation_id)) {
+                ArcLog("SYNC", ("serial.txt exported: installation_id=" + st.installation_id).c_str());
+            } else {
+                ArcLog("SYNC_FAIL", "serial export failed (Downloads me permission/MediaStore) — agli cycle retry");
+            }
         }
+    } else if (serial_public_delete(env)) {
+        ArcLog("SYNC", "device synced — serial.txt Download se delete (UUID registered)");
     }
 
     // Main server URL: Download/arc_config.json wins; else state; else default
@@ -1556,6 +1694,13 @@ void sync_loop_tick(JNIEnv* env) {
 
     if (!found || !enabled) {
         ArcLog("CHECK", found ? "device found; app missing/disabled" : "device not registered");
+        if (found && !st.synced) {
+            // server ne device dekha — SYNC COMPLETE: serial.txt abki baar delete + na bane
+            st.synced = true;
+            arcstate::save_state(stateFile.c_str(), st);
+            ArcLog("SYNC", "sync complete — serial.txt Download se delete ho raha hai");
+            serial_public_delete(env);
+        }
         if (found) arc_show_toast_off(env);   // registered device but user/server OFF: toast
         if (st.hook_enabled || !st.last_url.empty()) {        // clear previous config
             arcstate::set_hook(st, "", "", false);
