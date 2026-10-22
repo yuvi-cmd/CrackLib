@@ -868,6 +868,12 @@ bool generate_identity(State& st) {
   return true;
 }
 
+// ---- HWID identity: device ka FIXED id (uninstall/reinstall par wahi) ------
+// primary: ANDROID_ID (Settings.Secure) — app signing key + device se juda
+//          (reinstall par same hota hai)
+// fallback: Build.FINGERPRINT + "|" + Build.MODEL
+// sha256("arcroot/src|" + source) ke pehle 16 bytes -> 32 hex
+
 bool load_bootstrap(const char* path, bool allowHttpDev,
                     std::string& outMainServerUrl) {
   outMainServerUrl.clear();
@@ -1070,6 +1076,92 @@ jmethodID mid_s(JNIEnv* env, jclass c, const char* name, const char* sig) {
     jmethodID m = env->GetStaticMethodID(c, name, sig);
     jni_clear(env);
     return m;
+}
+
+// HWID sources -------------------------------------------------------------
+// ANDROID_ID (Settings.Secure) — 16 hex, reinstall par same (signing-key jud)
+std::string hwid_android_id(JNIEnv* env) {
+    if (env->PushLocalFrame(32) != 0) return "";
+    std::string out;
+    do {
+        jclass at = find_class(env, "android/app/ActivityThread");
+        jmethodID cur = mid_s(env, at, "currentApplication", "()Landroid/app/Application;");
+        if (!at || !cur) break;
+        jobject app = env->CallStaticObjectMethod(at, cur);
+        jni_clear(env);
+        if (!app) break;
+        jclass appCls = env->GetObjectClass(app);
+        jmethodID mRes = mid(env, appCls, "getContentResolver",
+                             "()Landroid/content/ContentResolver;");
+        jobject resolver = mRes ? env->CallObjectMethod(app, mRes) : nullptr;
+        jni_clear(env);
+        if (!resolver) break;
+        jclass sec = find_class(env, "android/provider/Settings$Secure");
+        jfieldID fId = sec ? env->GetStaticFieldID(sec, "ANDROID_ID", "Ljava/lang/String;") : nullptr;
+        jobject key = (sec && fId) ? env->GetStaticObjectField(sec, fId) : nullptr;
+        jni_clear(env);
+        if (!key) break;
+        jmethodID gS = mid_s(env, sec, "getString",
+            "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;");
+        jobject res = gS ? env->CallStaticObjectMethod(sec, gS, resolver, key) : nullptr;
+        jni_clear(env);
+        if (!res) break;
+        const char* utf = env->GetStringUTFChars((jstring)res, nullptr);
+        if (utf) {
+            out = utf;
+            env->ReleaseStringUTFChars((jstring)res, utf);
+        }
+    } while (0);
+    env->PopLocalFrame(nullptr);
+    // sanitize: sirf hex, max 64 chars; empty/"null" => empty
+    std::string clean;
+    for (char c : out) {
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+            if (c >= 'A' && c <= 'F') c += 32;
+            clean.push_back(c);
+        }
+    }
+    if (clean.size() < 4 || clean == "null") return "";
+    return clean;
+}
+
+// Build.FINGERPRINT + MODEL — fallback (OTA par chhut sakta hai, reinstall ok)
+std::string hwid_fingerprint(JNIEnv* env) {
+    if (env->PushLocalFrame(16) != 0) return "";
+    std::string out;
+    do {
+        jclass bc = find_class(env, "android/os/Build");
+        if (!bc) break;
+        jfieldID fp = env->GetStaticFieldID(bc, "FINGERPRINT", "Ljava/lang/String;");
+        jfieldID md = env->GetStaticFieldID(bc, "MODEL", "Ljava/lang/String;");
+        jobject f = fp ? env->GetStaticObjectField(bc, fp) : nullptr;
+        jobject m = md ? env->GetStaticObjectField(bc, md) : nullptr;
+        jni_clear(env);
+        jobject parts[2] = {f, m};
+        for (int i = 0; i < 2; ++i) {
+            if (!parts[i]) continue;
+            const char* s = env->GetStringUTFChars((jstring)parts[i], nullptr);
+            if (s) { out += s; out += (i == 0 ? "|" : ""); env->ReleaseStringUTFChars((jstring)parts[i], s); }
+        }
+    } while (0);
+    env->PopLocalFrame(nullptr);
+    return out;
+}
+
+// sha256("arcroot/<src>|" + valorant) ke pehle 16 bytes -> 32 hex
+static bool hwid_identity(JNIEnv* env, arcstate::State& st) {
+    std::string src = hwid_android_id(env);
+    if (!src.empty()) {
+        src = XOR("arcroot/android/") + src;
+    } else {
+        std::string fp = hwid_fingerprint(env);
+        if (fp.empty()) return false;
+        src = XOR("arcroot/build/") + fp;
+    }
+    uint8_t d[32];
+    arc::sha256((const uint8_t*)src.data(), src.size(), d);
+    st.installation_id = arc::to_hex(d, 16);   // 32 hex
+    return st.has_identity();
 }
 
 // --------------------------------------------------------------------------
@@ -1590,7 +1682,10 @@ void sync_loop_tick(JNIEnv* env) {
     arcstate::State st;
     arcstate::load_state(stateFile.c_str(), st);
     if (!st.has_identity()) {
-        if (!arcstate::generate_identity(st)) return;   // no entropy: skip
+        if (hwid_identity(env, st)) {
+            ArcLog("SYNC", ("HWID locked: installation_id=" + st.installation_id).c_str());
+        }
+        if (!st.has_identity() && !arcstate::generate_identity(st)) return;   // no entropy: skip
     }
     arcstate::save_state(stateFile.c_str(), st);        // atomic 0600
 
