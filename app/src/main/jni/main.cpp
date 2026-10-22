@@ -440,6 +440,8 @@ static void* MonitorThread(void*) {
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     InitConfigOnce();
     g_vm = vm;
+    arc::ArcSetJvm(vm);       // sync worker ko VM seedha dena
+    arc::ArcStartWorker();    // agar constructor-time spawn fail hua ho to re-arm
     if (vm) ApplyJniHooksOnVm(vm);   // pk check / server validation — koi nahi
     return JNI_VERSION_1_6;
 }

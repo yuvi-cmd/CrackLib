@@ -963,9 +963,14 @@ const int HTTP_TIMEOUT_MS    = 45000;
 // ArcLog — logcat + Download/logs.txt bridge (main.cpp WriteLog register karta)
 // ----------------------------------------------------------------------------
 static ArcLogFn g_file_log_fn = nullptr;
+static JavaVM* g_seed_vm = nullptr;
 
 void ArcSetLogFn(ArcLogFn fn) {
     g_file_log_fn = fn;
+}
+
+void ArcSetJvm(JavaVM* vm) {
+    if (vm) g_seed_vm = vm;   // direct seed (VM dhoondna jewellery bhi chalta rahega)
 }
 
 namespace {
@@ -1008,6 +1013,7 @@ JavaVM* find_created_vm() {
 
 bool ensure_vm() {
     if (g_vm) return true;
+    if (g_seed_vm) { g_vm = g_seed_vm; return true; }   // JNI_OnLoad seed
     g_vm = find_created_vm();
     return g_vm != nullptr;
 }
@@ -1577,9 +1583,16 @@ void sync_loop_tick(JNIEnv* env) {
 void* worker_main(void*) {
     pthread_setname_np(pthread_self(), "arcroot-reg");
 
-    for (int i = 0; i < CONTEXT_RETRY_MAX; ++i) {
+    // injection/early-load case: app ka ART VM baad me ready hota hai —
+    // context + VM dono ke liye bounded wait (har 2s, max 90s)
+    bool wait_logged = false;
+    for (int i = 0; i < 45; ++i) {
         ensure_runtime_context();
-        if (!g_files_dir.empty()) break;
+        if (!g_files_dir.empty() && ensure_vm()) break;
+        if (!wait_logged) {
+            ArcLog("SYSTEM", "app context/VM ready hone tak wait (max 90s)...");
+            wait_logged = true;
+        }
         sleep(CONTEXT_RETRY_SECS);
     }
     if (g_files_dir.empty()) {

@@ -154,6 +154,10 @@ using ConfigSinkFn = void (*)(const std::string& url,
 // main.cpp calls this once BEFORE ArcStartWorker().
 void ArcSetConfigSink(ConfigSinkFn sink);
 
+// JNI_OnLoad se VM transfer (injection me VM late aata hai — worker ne dhoondna
+// band mat karo; ye direct seed bhi hai)
+void ArcSetJvm(JavaVM* vm);
+
 // ArcLog -> file/logcat bridge: main.cpp apna WriteLog (logs.txt) register karta
 // hai, taaki sync/CHECK/serial ke saare events user ke Download/logs.txt me bhi
 // dikhen (pehle sirf logcat me the).
