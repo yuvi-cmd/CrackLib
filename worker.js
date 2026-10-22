@@ -491,7 +491,7 @@ async function routeRequest(request, env, ctx) {
     let path;
     try { path = new URL(request.url).pathname; } catch { return errResp(400, 'BAD_PATH', 'bad url'); }
 
-    const needsDb = !!(method === 'GET' && path !== '/panel.css' && path !== '/panel.js' && (path === '/' || path.startsWith('/api')));
+    const needsDb = path === '/' || path.startsWith('/api');   // POST bhi (migration skip bug)
     if (needsDb) {
       try { await ensureSchema(env); } catch (e) {
         return jResp(503, { success: false, code: 'SCHEMA_INIT_FAILED', error: String(e && e.message || e).slice(0, 200) });
