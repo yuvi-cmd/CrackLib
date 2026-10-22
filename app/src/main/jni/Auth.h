@@ -103,7 +103,7 @@ struct State {
   std::string main_server_url;      // from Download/arc_config.json (bootstrap)
   std::string last_url;             // last applied hook config (replace_url)
   std::string last_lib;             // last applied lib_name ('' = default)
-  std::string app_code;             // 6-char owner code from bootstrap (same-pkg sellers)
+  std::string bind_code;            // 8-char slot code from hack.txt (device ko slot se bind karta hai)
   bool        synced = false;       // server ne device dekha (found=true) — sync done
   bool        hook_enabled = false;
 

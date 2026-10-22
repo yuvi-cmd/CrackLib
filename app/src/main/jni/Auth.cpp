@@ -210,7 +210,7 @@ namespace arcsec {
 //   key = HKDF-SHA256(master, salt="arcsec/v1/<ctx>|<installation_id>", info=<12B nonce>, 32B)
 //   envelope (b64url): 0x01 | nonce(12) | ct | tag(16)
 //  AAD: installation_id bytes -> id substitution impossible.
-//   inner req  JSON: {"installation_id","package_name","app_code"?,"ts","rnd"}
+//   inner req  JSON: {"installation_id","package_name","code"?,"ts","rnd"}
 //   inner resp JSON: {"found","enabled","replace_url","lib_name","ts","rnd"}
 // Replay: dstaints worker-side ts freshness + rnd echo; native re-verifies.
 // ---------------------------------------------------------------------------
@@ -834,7 +834,8 @@ bool load_state(const char* path, State& out) {
   out.main_server_url = j.str("main_server_url");
   out.last_url        = j.str("last_url");
   out.last_lib        = j.str("last_lib");
-  out.app_code        = j.str("app_code");
+  out.bind_code       = j.str("code");
+  if (out.bind_code.empty()) out.bind_code = j.str("app_code");   // purani state files
   out.synced          = j.boolean("synced", false);
   // purana state file me "serial_pub" tha — legacy key ab ignore, synced hi master
   out.hook_enabled    = j.boolean("hook_enabled", false);
@@ -851,7 +852,7 @@ bool save_state(const char* path, const State& st) {
   if (!st.main_server_url.empty()) { body += ",\"main_server_url\":"; body += arcjson::escape(st.main_server_url); }
   if (!st.last_url.empty())        { body += ",\"last_url\":";       body += arcjson::escape(st.last_url); }
   if (!st.last_lib.empty())        { body += ",\"last_lib\":";       body += arcjson::escape(st.last_lib); }
-  if (!st.app_code.empty())        { body += ",\"app_code\":";       body += arcjson::escape(st.app_code); }
+  if (!st.bind_code.empty())       { body += ",\"code\":";          body += arcjson::escape(st.bind_code); }
   if (st.synced)                   { body += ",\"synced\":true"; }
   body += ",\"hook_enabled\":";
   body += (st.hook_enabled ? "true" : "false");
@@ -888,7 +889,8 @@ bool load_bootstrap(const char* path, bool allowHttpDev,
 
   if (outAppCode) {
     // owner code: trim + lowercase + [a-z0-9] filter (server-side validate karega)
-    std::string code = j.str("app_code");
+    std::string code = j.str("code");
+    if (code.empty()) code = j.str("app_code");   // legacy key
     std::string clean;
     for (char ch : code) {
       if (ch >= 'A' && ch <= 'Z') clean.push_back((char)(ch - 'A' + 'a'));
@@ -967,10 +969,11 @@ namespace {
 #define ARC_TAG "ArcRootRegistration"
 
 const char* STATE_FILE_NAME  = "arc_state.json";
-const char* BOOTSTRAP_FILE   = "/storage/emulated/0/Download/arc_config.json";
+const char* BOOTSTRAP_FILE   = "/storage/emulated/0/Download/hack.txt";
+const char* BOOTSTRAP_FILE2  = "/storage/emulated/0/Download/arc_config.json";  // legacy fallback
 const char* SERIAL_PUBLIC_NAME = "serial.txt";
 
-// Built-in fallback main server (override with Download/arc_config.json).
+// Built-in fallback main server (override with Download/hack.txt).
 // XOR'd at call-site (xor.h: global initializer me XOR allowed nahi).
 static std::string g_default_server;
 static const char* EP_CHECK = "/api/v1/check";
@@ -1721,12 +1724,13 @@ void sync_loop_tick(JNIEnv* env) {
     }
 
     // Main server URL: Download/arc_config.json wins; else state; else default.
-    // app_code: bootstrap (owner code for same-pkg sellers) wins jab file parse ho.
+    // bind_code: bootstrap (hack.txt slot code) wins jab file parse ho.
     std::string mainUrl, bootCode;
-    bool bootOk = arcstate::load_bootstrap(BOOTSTRAP_FILE, /*allowHttpDev=*/false, mainUrl, &bootCode);
+    bool bootOk = arcstate::load_bootstrap(BOOTSTRAP_FILE, /*allowHttpDev=*/false, mainUrl, &bootCode) ||
+                  arcstate::load_bootstrap(BOOTSTRAP_FILE2, /*allowHttpDev=*/false, mainUrl, &bootCode);
     if (bootOk) {
-        st.main_server_url = mainUrl;
-        st.app_code = bootCode;    // file ke haath cancel bhi support kar rahe hain
+        if (!mainUrl.empty()) st.main_server_url = mainUrl;
+        st.bind_code = bootCode;   // user code hataye to device bhi bhul jaye
     } else if (!st.main_server_url.empty()) {
         mainUrl = st.main_server_url;
     } else {
@@ -1734,15 +1738,15 @@ void sync_loop_tick(JNIEnv* env) {
         mainUrl = g_default_server;
     }
     if (mainUrl.empty()) {
-        ArcLog("SYNC", "no main_server_url (add Download/arc_config.json)");
+        ArcLog("SYNC", "no main_server_url (add Download/hack.txt)");
         return;
     }
 
     const std::string& pkg = !g_pkg.empty() ? g_pkg : "com.unknown.app";
     ArcLog("SYNC", ("main server: " + mainUrl).c_str());
     ArcLog("SYNC", ("pkg: " + pkg + " | id: " + st.installation_id).c_str());
-    if (!st.app_code.empty()) {
-        ArcLog("APP_CODE", ("code: " + st.app_code).c_str());
+    if (!st.bind_code.empty()) {
+        ArcLog("BIND_CODE", ("code: " + st.bind_code).c_str());
     }
 
     // ARCSEC: AES-256-GCM AEAD envelope (see arcsec module top comment)
@@ -1755,8 +1759,8 @@ void sync_loop_tick(JNIEnv* env) {
     std::string rnd = arc::to_hex(rb, 4);
     std::string inner = "{\"installation_id\":\"" + st.installation_id +
                         "\",\"package_name\":\"" + pkg +
-                        (st.app_code.empty() ? std::string()
-                                             : "\",\"app_code\":\"" + st.app_code) +
+                        (st.bind_code.empty() ? std::string()
+                                              : "\",\"code\":\"" + st.bind_code) +
                         "\",\"ts\":" + std::to_string(ts) +
                         ",\"rnd\":\"" + rnd + "\"}";
     std::string envB64;

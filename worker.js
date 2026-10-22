@@ -4,12 +4,12 @@
 // Model:
 //   Professor (login: admin/admin123, auto-seeded) creates TENANTS.
 //   Users self-register with username + password + tenant code.
-//   Users add APPS (pkg_name, replace_url, optional lib_name) and paste their
-//   device UUID (Download/serial.txt) under Devices → server maps
-//   (installation_id + package_name) to that user's app record.
+//   Users add APPS (pkg_name, replace_url, optional lib_name) and create
+//   device SLOTS (unique bind_code) under Devices — customer Download/hack.txt
+//   me code dalta hai, pehli check par slot auto-bind hota hai (pending->bound).
 //
-//   The universal .so posts to:
-//     POST /api/v1/check { installation_id, package_name }
+//   The universal .so posts:
+//     POST /api/v1/check { p: envelope{installation_id, package_name, code?, ts, rnd}, d }
 //   and receives { found, enabled, replace_url, lib_name } to drive the hook.
 // ============================================================================
 
@@ -47,16 +47,19 @@ function rndHex(n) {
 }
 const idOf = (p) => p + '-' + rndHex(12);
 const isoNow = () => new Date().toISOString();
-// app_code: kam-confusion alphabet, 6 chars — device check me ye device ko own karta hai
-const APP_CODE_RE = /^[a-hj-km-np-z2-9]{6}$/;
-const genAppCode = () => {
+// bind_code: device slots ka unique pare-code (no l,1,o,i,0 confusing chars)
+const BIND_CODE_RE = /^[a-hj-km-np-z2-9]{8}$/;
+const normBindCode = (s) => String(s || '').replace(/[\s-]/g, '').toLowerCase();
+const genDeviceCode = () => {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
-  const b = new Uint8Array(6);
+  const b = new Uint8Array(8);
   crypto.getRandomValues(b);
   let s = '';
   for (const x of b) s += alphabet[x % alphabet.length];
   return s;
 };
+// pending slot ka fake installation_id (NOT NULL stall — real id bind pe aata hai)
+const slotPlaceholder = () => 'pending-' + rndHex(8);
 const tenantCode = () => {
   const b = new Uint8Array(8);
   crypto.getRandomValues(b);
@@ -262,7 +265,7 @@ async function countUsers(env, tenantId) {
 // ============================================================================
 // AUTO-RUN SQL (schema bootstrap; stale-DB safe, idempotent, data-preserving)
 // ============================================================================
-const SCHEMA_VERSION = '6';
+const SCHEMA_VERSION = '7';
 
 const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS tenants (
@@ -283,18 +286,17 @@ const SCHEMA_DDL = [
   `CREATE TABLE IF NOT EXISTS apps (
     id TEXT PRIMARY KEY, tenant_id TEXT, user_id TEXT NOT NULL, pkg_name TEXT NOT NULL,
     lib_name TEXT DEFAULT '', replace_url TEXT NOT NULL,
-    name TEXT DEFAULT '', app_code TEXT,
     is_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     UNIQUE (user_id, pkg_name))`,
-  'CREATE INDEX IF NOT EXISTS idx_apps_code ON apps(app_code)',
   'CREATE INDEX IF NOT EXISTS idx_apps_user ON apps(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_apps_tenant ON apps(tenant_id)',
   `CREATE TABLE IF NOT EXISTS devices (
     id TEXT PRIMARY KEY, installation_id TEXT NOT NULL UNIQUE, tenant_id TEXT, user_id TEXT,
     status TEXT NOT NULL DEFAULT 'pending', last_pkg TEXT DEFAULT '',
-    created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    bind_code TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS idx_devices_tenant ON devices(tenant_id)',
   'CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id)',
+  'CREATE INDEX IF NOT EXISTS idx_devices_code ON devices(bind_code)',
   `CREATE TABLE IF NOT EXISTS audit_logs (
     id TEXT PRIMARY KEY, tenant_id TEXT, user_id TEXT, event_type TEXT NOT NULL,
     event_status TEXT NOT NULL, detail TEXT DEFAULT '', created_at TEXT NOT NULL)`,
@@ -392,33 +394,54 @@ async function ensureSchema(env) {
     return;
   }
 
-  if (version === '5') {
-    // v5 -> v6: apps.name + apps.app_code (same-pkg ko sellers me disambiguate karo)
+  if (version === '6') {
+    // v6 -> v7: app-code system dead, devices se bind_code aa gaya
+    const soft = (fn, why) => { try { fn(); } catch (e) { /* duplicate/no-such: chal ja */ } };
+    soft(() => env.DB.prepare('DROP INDEX IF EXISTS idx_apps_code').all(), 'drop idx');
+    soft(() => env.DB.prepare('ALTER TABLE apps DROP COLUMN name').all(), 'drop name');
+    soft(() => env.DB.prepare('ALTER TABLE apps DROP COLUMN app_code').all(), 'drop code');
     try {
-      await env.DB.prepare("ALTER TABLE apps ADD COLUMN name TEXT DEFAULT ''").all();
+      await env.DB.prepare('ALTER TABLE devices ADD COLUMN bind_code TEXT').all();
     } catch (e) {
       if (!/duplicate column/i.test(String(e && e.message || e))) {
-        throw new Error('V6_MIGRATION: ' + String(e && e.message || e));
+        throw new Error('V7_MIGRATION: ' + String(e && e.message || e));
       }
     }
-    try {
-      await env.DB.prepare('ALTER TABLE apps ADD COLUMN app_code TEXT').all();
-    } catch (e) {
-      if (!/duplicate column/i.test(String(e && e.message || e))) {
-        throw new Error('V6_MIGRATION: ' + String(e && e.message || e));
-      }
-    }
-    // backfill: bina-code rows ko random code dedo (panel me user buzz lesakta)
-    const pending = await env.DB.prepare(`SELECT id FROM apps WHERE app_code IS NULL OR app_code = ''`).all();
-    for (const row of (pending.results || [])) {
+    const pend = await env.DB.prepare('SELECT id FROM devices WHERE bind_code IS NULL OR bind_code = \'\'').all();
+    for (const row of (pend.results || [])) {
       let code = null;
       for (let tries = 0; tries < 8; tries++) {
-        const c = genAppCode();
-        const clash = await env.DB.prepare('SELECT id FROM apps WHERE app_code = ?').bind(c).first();
+        const c = genDeviceCode();
+        const clash = await env.DB.prepare('SELECT id FROM devices WHERE bind_code = ?').bind(c).first();
         if (!clash) { code = c; break; }
       }
-      if (!code) throw new Error('V6_MIGRATION: app_code generation clash');
-      await env.DB.prepare(`UPDATE apps SET app_code = ? WHERE id = ?`).bind(code, row.id).run();
+      if (!code) throw new Error('V7_MIGRATION: bind_code generation clash');
+      await env.DB.prepare('UPDATE devices SET bind_code = ? WHERE id = ?').bind(code, row.id).run();
+    }
+    await env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION).run();
+    gSchemaReady = true;
+    return;
+  }
+
+  if (version === '5') {
+    // v5 -> v7: (v6 skip) devices.bind_code hi asli system hai
+    try {
+      await env.DB.prepare('ALTER TABLE devices ADD COLUMN bind_code TEXT').all();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message || e))) {
+        throw new Error('V7_MIGRATION: ' + String(e && e.message || e));
+      }
+    }
+    const pend = await env.DB.prepare('SELECT id FROM devices WHERE bind_code IS NULL OR bind_code = \'\'').all();
+    for (const row of (pend.results || [])) {
+      let code = null;
+      for (let tries = 0; tries < 8; tries++) {
+        const c = genDeviceCode();
+        const clash = await env.DB.prepare('SELECT id FROM devices WHERE bind_code = ?').bind(c).first();
+        if (!clash) { code = c; break; }
+      }
+      if (!code) throw new Error('V7_MIGRATION: bind_code generation clash');
+      await env.DB.prepare('UPDATE devices SET bind_code = ? WHERE id = ?').bind(code, row.id).run();
     }
     await env.DB.prepare("INSERT OR REPLACE INTO worker_meta (k, v) VALUES ('schema_v', ?)").bind(SCHEMA_VERSION).run();
     gSchemaReady = true;
@@ -509,7 +532,7 @@ async function routeRequest(request, env, ctx) {
     if (path === '/api/v1/apps' && method === 'POST') return createApp(request, env, me);
     if (path.startsWith('/api/v1/apps/')) return appItem(request, env, me, method, path);
     if (path === '/api/v1/devices' && method === 'GET') return listDevices(env, me);
-    if (path === '/api/v1/devices' && method === 'POST') return syncDevice(request, env, me);
+    if (path === '/api/v1/devices' && method === 'POST') return slotCreate(request, env, me);
     if (path.startsWith('/api/v1/devices/')) return deviceItem(request, env, me, method, path);
     if (path === '/api/v1/settings/password' && method === 'POST') return changePassword(request, env, me);
     if (path === '/api/v1/audit/mine' && method === 'GET') return myAudit(env, me);
@@ -644,55 +667,37 @@ async function deviceCheck(request, env) {
     }
   }
 
-  // ---- device/app resolution (unchanged logic) ----
+  // ---- device/app resolution ----
   const respond = async () => {
-    const dev = await env.DB.prepare(`SELECT * FROM devices WHERE installation_id = ?`)
+    let dev = await env.DB.prepare(`SELECT * FROM devices WHERE installation_id = ?`)
       .bind(uuid).first();
+
+    // ---- BIND phase: device pehli baar apna bind_code lata hai ----
+    // hack.txt ka code -> free (pending) slot dhoondo -> slot ko is device se
+    // raccho. Bound slot + different installation_id => code already used.
+    if (!dev) {
+      const code = normBindCode(env8.code);
+      if (code && BIND_CODE_RE.test(code)) {
+        const slot = await env.DB.prepare(`SELECT * FROM devices WHERE bind_code = ?`)
+          .bind(code).first();
+        if (slot && (!slot.installation_id || slot.installation_id === uuid ||
+            slot.installation_id.indexOf('pending-') === 0)) {
+          if (slot.installation_id !== uuid) {
+            await env.DB.prepare(
+              `UPDATE devices SET installation_id = ?, status = 'active', last_pkg = ?, updated_at = ? WHERE id = ?`)
+              .bind(uuid, pkg, isoNow(), slot.id).run();
+          }
+          await logAudit(env, slot.tenant_id, slot.user_id, 'device_bound', 'success', code + ' -> ' + uuid);
+          dev = await env.DB.prepare(`SELECT * FROM devices WHERE id = ?`).bind(slot.id).first();
+        } else if (slot) {
+          return { found: false, enabled: false, reason: 'code-taken' };
+        }
+      }
+    }
 
     const foundR = !!(dev && dev.user_id);
     if (!foundR) {
-      // ---- AUTO-REGISTER (universal .so): device UUID manual NAHI likhte —
-      // jis user ka app row (pkg + enabled) match kare, same waqt bind ho jaata.
-      // app_code me null hai to pkg+code EXACT match; warna pkg ka earliest row
-      // (kaafi pakka nahi — same-pkg sellers ko code dena hi hota hai).
-      const code = str(env8.app_code).trim().toLowerCase();
-      let auto = null;
-      if (code && APP_CODE_RE.test(code)) {
-        auto = await env.DB.prepare(
-          `SELECT a.tenant_id, a.user_id, a.replace_url, a.lib_name
-             FROM apps a JOIN users u ON u.id = a.user_id
-            WHERE a.pkg_name = ? AND a.is_enabled = 1 AND u.is_enabled = 1 AND a.app_code = ?
-            ORDER BY a.created_at ASC LIMIT 1`)
-          .bind(pkg, code).first();
-      } else {
-        auto = await env.DB.prepare(
-          `SELECT a.tenant_id, a.user_id, a.replace_url, a.lib_name
-             FROM apps a JOIN users u ON u.id = a.user_id
-            WHERE a.pkg_name = ? AND a.is_enabled = 1 AND u.is_enabled = 1
-            ORDER BY a.created_at ASC LIMIT 1`)
-          .bind(pkg).first();
-      }
-      if (!auto) {
-        if (dev && dev.last_pkg !== pkg) {
-          await env.DB.prepare(
-            `UPDATE devices SET status='pending', last_pkg=?, updated_at=? WHERE id=?`)
-            .bind(pkg, isoNow(), dev.id).run();
-        }
-        return { found: false, enabled: false, reason: 'no-app-match' };
-      }
-      const now = isoNow();
-      if (dev) {
-        await env.DB.prepare(
-          `UPDATE devices SET tenant_id=?, user_id=?, status='active', last_pkg=?, updated_at=? WHERE id=?`)
-          .bind(auto.tenant_id, auto.user_id, pkg, now, dev.id).run();
-      } else {
-        await env.DB.prepare(
-          `INSERT INTO devices (id, installation_id, tenant_id, user_id, status, last_pkg, created_at, updated_at)
-           VALUES (?,?,?,?, 'active', ?, ?, ?)`)
-          .bind(idOf('D'), uuid, auto.tenant_id, auto.user_id, pkg, now, now).run();
-      }
-      await logAudit(env, auto.tenant_id, auto.user_id, 'device_auto_register', 'info', uuid + ' -> ' + pkg + (code ? ' [code ' + code + ']' : ''));
-      return { found: true, enabled: true, replace_url: auto.replace_url, lib_name: auto.lib_name || '' };
+      return { found: false, enabled: false, reason: 'no-code' };
     }
     // global kill switch: server OFF => sab registered devices enabled:false
     const kill = await env.DB.prepare(`SELECT v FROM worker_meta WHERE k = 'lib_off'`).first();
@@ -877,41 +882,23 @@ async function createApp(request, env, user) {
   const pkg = normalizePkg(b.pkg_name);
   const lib = str(b.lib_name).trim();
   const url = validHttpsUrl(b.replace_url);
-  const name = str(b.name).trim().slice(0, 64);
-  const code = str(b.app_code).trim().toLowerCase();
 
   if (!PKG_RE.test(pkg)) return errResp(400, 'BAD_PKG', 'Package name like com.example.app');
   if (lib && !LIB_RE.test(lib)) return errResp(400, 'BAD_LIB', 'Lib name chars: letters, digits, _ . -');
   if (!url) return errResp(400, 'BAD_URL', 'replace_url must be a valid https:// URL');
-  if (code && !APP_CODE_RE.test(code)) {
-    return errResp(400, 'BAD_CODE', 'app_code: exactly 6 chars (letters/digits, no l,1,0,o,i)');
-  }
 
   const dup = await env.DB.prepare(`SELECT id FROM apps WHERE user_id = ? AND pkg_name = ?`)
     .bind(user.id, pkg).first();
   if (dup) return errResp(409, 'PKG_EXISTS', 'You already added this package name.');
 
-  let appCode = code;
-  if (appCode) {
-    const dupCode = await env.DB.prepare(`SELECT id FROM apps WHERE app_code = ?`).bind(appCode).first();
-    if (dupCode) return errResp(409, 'APP_CODE_TAKEN', 'That app_code is already used by another app.');
-  } else {
-    for (let tries = 0; tries < 8; tries++) {
-      const c = genAppCode();
-      const clash = await env.DB.prepare(`SELECT id FROM apps WHERE app_code = ?`).bind(c).first();
-      if (!clash) { appCode = c; break; }
-    }
-    if (!appCode) return errResp(500, 'CODE_FAIL', 'app_code generation failed, try again.');
-  }
-
   const id = idOf('AP');
   const now = isoNow();
   await env.DB.prepare(
-    `INSERT INTO apps (id, tenant_id, user_id, pkg_name, lib_name, replace_url, name, app_code, is_enabled, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,1,?,?)`)
-    .bind(id, user.tenant_id, user.id, pkg, lib, url, name, appCode, now, now).run();
-  await logAudit(env, user.tenant_id, user.id, 'app_added', 'success', pkg + ' -> ' + url + ' [code ' + appCode + ']');
-  return okResp({ id, app_code: appCode, created_at: now });
+    `INSERT INTO apps (id, tenant_id, user_id, pkg_name, lib_name, replace_url, is_enabled, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,1,?,?)`)
+    .bind(id, user.tenant_id, user.id, pkg, lib, url, now, now).run();
+  await logAudit(env, user.tenant_id, user.id, 'app_added', 'success', pkg + ' -> ' + url);
+  return okResp({ id, created_at: now });
 }
 
 async function appOwned(env, user, id) {
@@ -944,20 +931,6 @@ async function appItem(request, env, user, method, path) {
       const url = validHttpsUrl(b.replace_url);
       if (!url) return errResp(400, 'BAD_URL', 'replace_url must be a valid https:// URL');
       update.push('replace_url = ?'); params.push(url);
-    }
-    if (b.name !== undefined) {
-      update.push('name = ?'); params.push(str(b.name).trim().slice(0, 64));
-    }
-    if (b.app_code !== undefined) {
-      const code = str(b.app_code).trim().toLowerCase();
-      if (code && !APP_CODE_RE.test(code)) {
-        return errResp(400, 'BAD_CODE', 'app_code: exactly 6 chars (letters/digits, no l,1,0,o,i)');
-      }
-      if (!code) return errResp(400, 'BAD_CODE', 'app_code cannot be cleared — keep or set a new one.');
-      const dupCode = await env.DB.prepare(
-        `SELECT id FROM apps WHERE app_code = ? AND id != ?`).bind(code, appId).first();
-      if (dupCode) return errResp(409, 'APP_CODE_TAKEN', 'That app_code is already used by another app.');
-      update.push('app_code = ?'); params.push(code);
     }
     if (b.is_enabled !== undefined) {
       update.push('is_enabled = ?'); params.push(b.is_enabled ? 1 : 0);
@@ -995,34 +968,26 @@ async function listDevices(env, user) {
   return okResp({ items: rows.results || [] });
 }
 
-async function syncDevice(request, env, user) {
-  const b = await readJson(request);
-  if (!b) return errResp(400, 'MALFORMED_INPUT', 'Invalid JSON body.');
-  const uuid = normalizeUuid(b.installation_id);
-  if (!UUID_RE.test(uuid)) return errResp(400, 'BAD_UUID', 'Device UUID (from Download/serial.txt) expected as 32 hex characters.');
-
-  const existing = await env.DB.prepare(`SELECT * FROM devices WHERE installation_id = ?`)
-    .bind(uuid).first();
-
-  if (existing && existing.user_id === user.id) return okResp({ id: existing.id, reassigned: false });
-
-  const id = (existing && existing.id) || idOf('D');
-  const now = isoNow();
-  if (existing) {
-    await env.DB.prepare(
-      `UPDATE devices SET tenant_id = ?, user_id = ?, status = 'pending', updated_at = ? WHERE id = ?`)
-      .bind(user.tenant_id, user.id, now, id).run();
-    if (existing.user_id) {
-      await logAudit(env, existing.tenant_id, existing.user_id, 'device_reassigned', 'info', uuid);
-    }
-  } else {
-    await env.DB.prepare(
-      `INSERT INTO devices (id, installation_id, tenant_id, user_id, status, created_at, updated_at)
-       VALUES (?,?,?,?,?, ?,?)`)
-      .bind(id, uuid, user.tenant_id, user.id, 'pending', now, now).run();
+// POST /api/v1/devices — device SLOT banata hai (unique bind_code site gen karta
+// hai, clash nahi hota). Customer Download/hack.txt me ye code dalta hai; device
+// pehle check par slot se bind ho jata hai (status pending -> active).
+async function slotCreate(request, env, user) {
+  let code = null;
+  for (let tries = 0; tries < 10; tries++) {
+    const c = genDeviceCode();
+    const clash = await env.DB.prepare(`SELECT id FROM devices WHERE bind_code = ?`).bind(c).first();
+    if (!clash) { code = c; break; }
   }
-  await logAudit(env, user.tenant_id, user.id, 'device_synced', 'success', uuid);
-  return okResp({ id, reassigned: !!existing });
+  if (!code) return errResp(500, 'CODE_FAIL', 'bind_code generation failed, try again.');
+
+  const id = idOf('D');
+  const now = isoNow();
+  await env.DB.prepare(
+    `INSERT INTO devices (id, installation_id, tenant_id, user_id, status, last_pkg, bind_code, created_at, updated_at)
+     VALUES (?,?,?,?, 'pending', '', ?, ?, ?)`)
+    .bind(id, slotPlaceholder(), user.tenant_id, user.id, code, now, now).run();
+  await logAudit(env, user.tenant_id, user.id, 'slot_created', 'info', code);
+  return okResp({ id, code, status: 'pending' });
 }
 
 async function deviceItem(request, env, user, method, path) {
@@ -1033,6 +998,29 @@ async function deviceItem(request, env, user, method, path) {
     await env.DB.prepare(`DELETE FROM devices WHERE id = ?`).bind(devId).run();
     await logAudit(env, user.tenant_id, user.id, 'device_deleted', 'success', row.installation_id);
     return okResp({});
+  }
+  if (method === 'PATCH') {
+    const b = await readJson(request);
+    if (!b) return errResp(400, 'MALFORMED_INPUT', 'Invalid JSON body.');
+    if (b.action !== 'revoke') return errResp(400, 'BAD_ACTION', 'action: revoke');
+    const row = await env.DB.prepare(`SELECT * FROM devices WHERE id = ?`).bind(devId).first();
+    if (!row || row.user_id !== user.id) return errResp(404, 'DEVICE_NOT_FOUND', 'Not found among your devices.');
+
+    // revoke: device UNBIND + purana code mar + fresh code (hack.txt me phir
+    // wahi code chalega hoon patla — code rotate, slot reusable)
+    let code = null;
+    for (let tries = 0; tries < 10; tries++) {
+      const c = genDeviceCode();
+      const clash = await env.DB.prepare(`SELECT id FROM devices WHERE bind_code = ?`).bind(c).first();
+      if (!clash) { code = c; break; }
+    }
+    if (!code) return errResp(500, 'CODE_FAIL', 'bind_code generation failed, try again.');
+    const now = isoNow();
+    await env.DB.prepare(
+      `UPDATE devices SET installation_id = ?, status = 'pending', last_pkg = '', bind_code = ?, updated_at = ? WHERE id = ?`)
+      .bind(slotPlaceholder(), code, now, devId).run();
+    await logAudit(env, user.tenant_id, user.id, 'device_revoked', 'success', code);
+    return okResp({ id: devId, code, status: 'pending' });
   }
   return errResp(405, 'METHOD', 'Method not allowed.');
 }
@@ -1672,7 +1660,7 @@ function renderAuth(mode) {
         '<div class="auth-body">' + (mode === 'register' ? regFormHtml() : loginFormHtml()) + '</div>' +
       '</div>' +
       '<p class="hint" style="margin-top:14px;max-width:420px;text-align:center">' +
-        'Universal lib .so hook setup ke liye device UUID (Download/serial.txt) panel ke Devices tab se sync karein.</p>' +
+        'Universal lib .so setup: Devices tab se SLOT banao, code copy karke customer ke Download/hack.txt me dalwao — device pehli check par khujli bind ho jata hai.</p>' +
     '</div>';
   bindAuth(mode === 'register');
 }
@@ -1906,10 +1894,9 @@ async function loadMyApps(force) {
     (S.apps.length ? S.apps.map(function (a) {
       var initial = String(a.pkg_name || '?').replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '&#60;/&#62;';
       return '<div class="row"><div class="row-ico">' + esc(initial) + '</div><div class="row-main">' +
-        '<div class="row-title">' + esc(a.name ? a.name : a.pkg_name) + '</div>' +
+        '<div class="row-title">' + esc(a.pkg_name) + '</div>' +
         '<div class="row-sub mono">' + esc(a.replace_url) + '</div>' +
-        '<div style="margin-top:4px">' + chip('code: ' + (a.app_code || '--------'), 'chip-blue') +
-        (a.lib_name ? ' ' + chip('lib: ' + a.lib_name, 'chip-blue') : '') + '</div>' +
+        (a.lib_name ? '<div style="margin-top:4px">' + chip('lib: ' + a.lib_name, 'chip-blue') + '</div>' : '') +
         '</div>' +
         '<div class="row-actions">' +
         (a.is_enabled ? chip('on', 'chip-green') : chip('off', 'chip-slate')) +
@@ -1928,21 +1915,25 @@ async function loadMyDevices(force) {
     try { var j = await api('/api/v1/devices'); S.devices = j.items; } catch (j) { return toast(j.message || 'Load failed', 'err'); }
   }
   var addCard =
-    '<div class="card"><div class="card-title">Device sync <span style="flex:1"></span>' +
-    '<button class="btn btn-primary btn-sm" data-act="dev-add">+ Add device</button></div>' +
-    '<div class="card-sub">APK me .so run hone ke baad Download folder me serial.txt banta hai — isi ka UUID paste karein.</div></div>';
+    '<div class="card"><div class="card-title">Devices <span style="flex:1"></span>' +
+    '<button class="btn btn-primary btn-sm" data-act="dev-add">+ New slot</button></div>' +
+    '<div class="card-sub">Naya slot = unique code. Customer apne phone ke Download/hack.txt me code likhta hai &#8212; device pehli par check par slot bind ho jayega (pending &#8594; bound).</div></div>';
   var rows = '<div class="rows">' +
     (S.devices.length ? S.devices.map(function (d) {
-      var stCls = d.status === 'active' ? 'chip-green' : 'chip-amber';
-      var stTxt = d.status === 'active' ? 'active' : 'pending';
+      var bound = d.status === 'active' && d.installation_id && d.installation_id.indexOf('pending-') !== 0;
+      var stCls = bound ? 'chip-green' : 'chip-amber';
+      var stTxt = bound ? 'bound' : 'bind pending';
       return '<div class="row"><div class="row-ico">' + NAV_ICONS.devices + '</div><div class="row-main">' +
-        '<div class="row-title mono">' + esc(d.installation_id) + '</div>' +
-        '<div class="row-sub">last pkg: ' + esc(d.last_pkg || '-') + ' &#183; added ' + esc(fmtIST(d.created_at)) + '</div></div>' +
+        '<div class="row-title mono">' + esc(d.bind_code || '--------') + '</div>' +
+        (bound ? '<div class="row-sub mono">' + esc(d.installation_id.slice(0, 16)) + '&#8230; &#183; pkg: ' + esc(d.last_pkg || '-') + '</div>'
+               : '<div class="row-sub">' + esc(fmtIST(d.created_at)) + ' &#183; abhi bind nahi hua</div>') +
+        '</div>' +
         '<div class="row-actions">' + chip(stTxt, stCls) +
-        '<button class="mini-btn" data-act="copy-text" data-text="' + esc(d.installation_id) + '">Copy</button>' +
+        '<button class="mini-btn" data-act="copy-text" data-text="' + esc(d.bind_code || '') + '">Copy</button>' +
+        (bound ? '<button class="mini-btn bad" data-act="dev-revoke" data-id="' + esc(d.id) + '">Revoke</button>' : '') +
         '<button class="mini-btn bad" data-act="dev-del" data-id="' + esc(d.id) + '">Del</button>' +
         '</div></div>';
-    }).join('') : emptyHtml('&#128241;', 'Koi device nahi. .so wala APK chalais, fir UUID yahan sync karein.')) + '</div>';
+    }).join('') : emptyHtml('&#128241;', 'Koi slot nahi. &#8220;New slot&#8221; dabao, code Copy karo, customer ke hack.txt me dalwao.')) + '</div>';
   viewRoot(addCard + rows);
 }
 
@@ -2115,10 +2106,8 @@ function appModal(editId) {
     '<div class="modal-body">' +
     '<div class="form-err" id="appErr"></div>' +
     '<div class="field"><label>Package name (pkg)</label><input id="apPkg" value="' + esc(a ? a.pkg_name : '') + '" autocapitalize="none" placeholder="com.example.game"/></div>' +
-    '<div class="field"><label>App name (optional — display only)</label><input id="apName" value="' + esc(a ? (a.name || '') : '') + '" autocapitalize="none" placeholder="e.g. Luli Loader Pro"/></div>' +
     '<div class="field"><label>Replace URL (server will give the .so this URL)</label><input id="apUrl" value="' + esc(a ? a.replace_url : '') + '" autocapitalize="none" placeholder="https://yourserver.com/endpoint"/></div>' +
     '<div class="field"><label>Lib name (optional — required for curl hook targeting)</label><input id="apLib" value="' + esc(a ? a.lib_name : '') + '" autocapitalize="none" placeholder="e.g. libnative.so (blank = default)"/></div>' +
-    '<div class="field"><label>App code (6 chars — ' + (a ? 'editable' : 'blank = auto-generate') + ', customers put it in arc_config.json)</label><input id="apCode" value="' + esc(a ? (a.app_code || '') : '') + '" autocapitalize="none" placeholder="e.g. k7vw29"/></div>' +
     '<label style="display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600"><input type="checkbox" id="apOn"' + (a && a.is_enabled ? ' checked' : '') + '/> Enabled</label>' +
     '</div>' +
     '<div class="modal-foot"><button class="btn btn-outline" data-act="modal-x" style="flex:1">Cancel</button>' +
@@ -2130,10 +2119,8 @@ function appModal(editId) {
     spinnerBtn(btn, true);
     var body = {
       pkg_name: $('#apPkg').value,
-      name: $('#apName') ? $('#apName').value : undefined,
       replace_url: $('#apUrl').value,
       lib_name: $('#apLib').value,
-      app_code: $('#apCode') ? $('#apCode').value : undefined,
       is_enabled: $('#apOn').checked
     };
     try {
@@ -2154,29 +2141,28 @@ function appModal(editId) {
 }
 
 function deviceModal() {
-  openModal(modalHead('Sync device') +
+  openModal(modalHead('New device slot') +
     '<div class="modal-body">' +
-    '<p class="hint">UUID Download folder ke serial.txt me hota hai (installation_id=... line). Ek ya zyada lines paste kar sakte hain — har line pe ek UUID. Device UUID fixed hota hai (first run). Same UUID dobara sync karoge to appendOnly triplet nahi banega, ownership tumari nahi rehti — ownership latest sync walte hai.</p>' +
+    '<p class="hint">&#8220;Create&#8221; dabane par ek unique 8-char code generate hoga (clash-proof). Customeranga apne phone ke Download/hack.txt me ye code dalta hai: {"main_server_url":"...","code":"<code>"} — pehli check par device turant slot se bind ho jata hai.</p>' +
     '<div class="form-err" id="devErr"></div>' +
-    '<div class="field"><label>Device UUID(s)</label>' +
-    '<textarea id="devUuids" rows="4" style="width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;font-family:ui-monospace,monospace;font-size:14px;background:#fbfdff;outline:none" placeholder="installation_id=0123456789abcdef0123456789abcdef"></textarea></div>' +
     '</div>' +
     '<div class="modal-foot"><button class="btn btn-outline" data-act="modal-x" style="flex:1">Cancel</button>' +
-    '<button class="btn btn-primary" id="devSave" style="flex:1">Sync</button></div>');
+    '<button class="btn btn-primary" id="devSave" style="flex:1">Create slot</button></div>');
   $('#devSave').onclick = async function () {
     var btn = $('#devSave');
     var err = $('#devErr');
     err.classList.remove('show');
     spinnerBtn(btn, true);
-    var lines = $('#devUuids').value.split(/[\\n,]+/).map(function (s) { return s.replace(/installation_id[=:\\s]+/i, '').trim(); }).filter(Boolean);
-    var done = 0, bad = [];
-    for (var i = 0; i < lines.length && i < 100; ++i) {
-      try { await api('/api/v1/devices', { method: 'POST', body: { installation_id: lines[i] } }); ++done; }
-      catch (j) { bad.push(lines[i].slice(0, 12)); }
+    try {
+      await api('/api/v1/devices', { method: 'POST', body: {} });
+      closeModal();
+      toast('Slot created — Devices tab me code Copy karo', 'ok');
+      await loadMyDevices(true);
+      if (S.tab === 'home') await loadHome(true);
+    } catch (j) {
+      spinnerBtn(btn, false);
+      err.textContent = j.message || j.code || 'Failed'; err.classList.add('show');
     }
-    spinnerBtn(btn, false);
-    if (done) { closeModal(); toast(done + ' device synced', 'ok'); await loadMyDevices(true); await loadMyApps(true); if (S.tab === 'home') await loadHome(true); }
-    else { err.textContent = 'No device synced. ' + (bad.length ? 'Bad: ' + bad.join(', ') : 'Paste at least one UUID.'); err.classList.add('show'); }
   };
 }
 
@@ -2292,8 +2278,13 @@ document.addEventListener('click', function (e) {
     })(); break;
     case 'dev-add': deviceModal(); break;
     case 'dev-del':
-      confirmModal('Remove device?', 'Is UUID par hook mapping band ho jayegi.', 'Remove', true, async function () {
-        try { await api('/api/v1/devices/' + encodeURIComponent(id), { method: 'DELETE' }); toast('Device removed', 'ok'); await loadMyDevices(true); }
+      confirmModal('Remove slot?', 'Is code par device bind ho ya na ho, row delete ho jayegi.', 'Remove', true, async function () {
+        try { await api('/api/v1/devices/' + encodeURIComponent(id), { method: 'DELETE' }); toast('Slot removed', 'ok'); await loadMyDevices(true); }
+        catch (j) { toast(j.message || 'Failed', 'err'); }
+      }); break;
+    case 'dev-revoke':
+      confirmModal('Revoke device?', 'Device unbind hoga, purana code dead hoga aur NAYA code us slot pe generate hoga.', 'Revoke', true, async function () {
+        try { await api('/api/v1/devices/' + encodeURIComponent(id), { method: 'PATCH', body: { action: 'revoke' } }); toast('Revoked — naya code copy karo', 'ok'); await loadMyDevices(true); }
         catch (j) { toast(j.message || 'Failed', 'err'); }
       }); break;
     case 'copy-text':
