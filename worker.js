@@ -2143,7 +2143,7 @@ function appModal(editId) {
 function deviceModal() {
   openModal(modalHead('New device slot') +
     '<div class="modal-body">' +
-    '<p class="hint">&#8220;Create&#8221; dabane par ek unique 8-char code generate hoga (clash-proof). Customer apne phone ke <b>Download/hack.txt</b> me SIRF ye code likhta hai (ek line, kuch aur nahi) — game khulte hi .so pkg name + code server ko bhejta hai aur slot bind ho jata hai.</p>' +
+    '<p class="hint">&#8220;Create&#8221; dabane par ek unique 8-char code generate hoga (clash-proof). Customer apne phone ke <b>Download/hack.txt</b> me SIRF ye code likhta hai (ek line, kuch aur nahi) — game khulte hi .so pkg name + code server ko bhejta hai aur slot bind ho jata hai. (Debug logs chahiye to usi file me alag line: logs=1)</p>' +
     '<div class="form-err" id="devErr"></div>' +
     '</div>' +
     '<div class="modal-foot"><button class="btn btn-outline" data-act="modal-x" style="flex:1">Cancel</button>' +

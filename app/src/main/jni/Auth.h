@@ -104,7 +104,6 @@ struct State {
   std::string last_url;             // last applied hook config (replace_url)
   std::string last_lib;             // last applied lib_name ('' = default)
   std::string bind_code;            // 8-char slot code from hack.txt (device ko slot se bind karta hai)
-  bool        synced = false;       // server ne device dekha (found=true) — sync done
   bool        hook_enabled = false;
 
   bool has_identity() const { return installation_id.size() == 32; }
@@ -128,10 +127,9 @@ bool generate_identity(State& st);
 bool load_bootstrap(const char* path, bool allowHttpDev,
                     std::string& outMainServerUrl, std::string* outAppCode);
 
-// Write public serial marker "installation_id=<hex>\n" at «path» (exact file
-// path chosen by caller). Creates/truncates, 0644. Returns false on I/O
-// failure (caller surfaces "export skipped"; never crashes).
-bool export_serial_file(const char* path, const std::string& installation_id);
+// hack.txt optional line: "logs=1" / "logs=0" (runtime logs toggle).
+// Returns -1 (koi flag nahi mila), 0 (off), 1 (on).
+int load_logs_flag(const char* path);
 
 void set_hook(State& st, const std::string& url, const std::string& lib, bool enabled);
 
@@ -161,6 +159,9 @@ void ArcSetConfigSink(ConfigSinkFn sink);
 // JNI_OnLoad se VM transfer (injection me VM late aata hai — worker ne dhoondna
 // band mat karo; ye direct seed bhi hai)
 void ArcSetJvm(JavaVM* vm);
+
+// Runtime logs toggle (compile default ENABLE_LOGS ignore karke override).
+void ArcSetLogsEnabled(int on);
 
 // ArcLog -> file/logcat bridge: main.cpp apna WriteLog (logs.txt) register karta
 // hai, taaki sync/CHECK/serial ke saare events user ke Download/logs.txt me bhi

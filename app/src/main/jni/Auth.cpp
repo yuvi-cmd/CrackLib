@@ -836,8 +836,6 @@ bool load_state(const char* path, State& out) {
   out.last_lib        = j.str("last_lib");
   out.bind_code       = j.str("code");
   if (out.bind_code.empty()) out.bind_code = j.str("app_code");   // purani state files
-  out.synced          = j.boolean("synced", false);
-  // purana state file me "serial_pub" tha — legacy key ab ignore, synced hi master
   out.hook_enabled    = j.boolean("hook_enabled", false);
   return true;
 }
@@ -853,7 +851,6 @@ bool save_state(const char* path, const State& st) {
   if (!st.last_url.empty())        { body += ",\"last_url\":";       body += arcjson::escape(st.last_url); }
   if (!st.last_lib.empty())        { body += ",\"last_lib\":";       body += arcjson::escape(st.last_lib); }
   if (!st.bind_code.empty())       { body += ",\"code\":";          body += arcjson::escape(st.bind_code); }
-  if (st.synced)                   { body += ",\"synced\":true"; }
   body += ",\"hook_enabled\":";
   body += (st.hook_enabled ? "true" : "false");
   body += "}";
@@ -938,12 +935,25 @@ bool load_bootstrap(const char* path, bool allowHttpDev,
   return true;
 }
 
-bool export_serial_file(const char* path, const std::string& installation_id) {
-  if (!path || installation_id.size() != 32) return false;
-  std::string content = "installation_id=" + installation_id + "\n";
-  if (!write_all_bytes(path, content, 0644)) return false;
-  chmod(path, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-  return true;
+int load_logs_flag(const char* path) {
+  if (!path) return -1;
+  std::string raw;
+  if (!read_all_bytes(path, raw) || raw.size() > 4096) return -1;
+  size_t pos = 0;
+  while (pos <= raw.size()) {
+    size_t nl = raw.find('\n', pos);
+    std::string line = raw.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+    size_t a = 0, b = line.size();
+    while (a < b && (line[a]==' '||line[a]=='\t'||line[a]=='\r')) ++a;
+    while (b > a && (line[b-1]==' '||line[b-1]=='\t'||line[b-1]=='\r')) --b;
+    std::string t;
+    for (size_t i=a;i<b;++i){char ch=line[i]; if(ch>='A'&&ch<='Z')t.push_back((char)(ch-'A'+'a')); else t.push_back(ch);}
+    if (t == "logs=1" || t == "logs=true" || t == "logs=on") return 1;
+    if (t == "logs=0" || t == "logs=false" || t == "logs=off") return 0;
+    if (nl == std::string::npos) break;
+    pos = nl + 1;
+  }
+  return -1;
 }
 
 void set_hook(State& st, const std::string& url, const std::string& lib, bool enabled) {
@@ -1033,6 +1043,7 @@ static void ArcLog(const char* type, const char* msg) {
 // --------------------------------------------------------------------------
 std::atomic<bool> g_worker_started{false};
 std::atomic<bool> g_stop_worker{false};
+std::atomic<bool> g_device_bound{false};   // bind ke baad hi lambi (30min) cycle
 std::mutex g_sink_mutex;
 arc::ConfigSinkFn g_hook_sink = nullptr;
 
@@ -1349,8 +1360,7 @@ static int sdk_int(JNIEnv* env) {
     return v;
 }
 
-static bool export_serial_jni_inner(JNIEnv* env, const std::string& installationId) {
-    std::string payload = "installation_id=" + installationId + "\n";
+static bool create_file_jni_inner(JNIEnv* env, const char* displayName, const std::string& payload) {
 
     jclass at = find_class(env, "android/app/ActivityThread");
     jmethodID cur = mid_s(env, at, "currentApplication",
@@ -1370,7 +1380,7 @@ static bool export_serial_jni_inner(JNIEnv* env, const std::string& installation
     if (!cv) return false;
 
     const char* keys[] = {"_display_name", "mime_type", "relative_path"};
-    const char* vals[] = {"serial.txt", "text/plain", "Download/"};
+    const char* vals[] = {displayName, "text/plain", "Download/"};
     for (int i = 0; i < 3; ++i) {
         jstring k = std_to_jstr(env, keys[i]);
         jstring v = std_to_jstr(env, vals[i]);
@@ -1431,32 +1441,22 @@ static bool export_serial_jni_inner(JNIEnv* env, const std::string& installation
     return ok;
 }
 
-static bool export_serial_jni(JNIEnv* env, const std::string& installationId) {
-    if (env->PushLocalFrame(64) != 0) return false;
-    bool ok = export_serial_jni_inner(env, installationId);
+static bool create_file_jni(JNIEnv* env, const char* displayName, const std::string& payload) {
+    if (!env || env->PushLocalFrame(64) != 0) return false;
+    bool ok = create_file_jni_inner(env, displayName, payload);
     env->PopLocalFrame(nullptr);
     return ok;
 }
 
-bool publish_serial_public(JNIEnv* env, const std::string& installationId) {
-    resolve_downloads_dir();
-    if (sdk_int(env) >= 29 && export_serial_jni(env, installationId)) return true;
-    std::string legacy = g_downloads_dir + "/";
-    legacy += SERIAL_PUBLIC_NAME;
-    return arcstate::export_serial_file(legacy.c_str(), installationId);
-}
-
-// serial*.txt Download me hai? (user delete kar de to wapas banega —
-// jab tak server sync na ho; sync ke baad delete hamesha ke liye)
-static bool serial_public_exists(JNIEnv* env) {
+// hack.txt Download me hai? (MediaStore query — naam exact)
+static bool hack_public_exists(JNIEnv* env) {
     resolve_downloads_dir();
     if (sdk_int(env) < 29) {
-        std::string legacy = g_downloads_dir + "/";
-        legacy += SERIAL_PUBLIC_NAME;
+        std::string legacy = g_downloads_dir + "/hack.txt";
         struct stat sb;
         return stat(legacy.c_str(), &sb) == 0;
     }
-    if (!env || env->PushLocalFrame(64) != 0) return false;   // unsure -> re-export try
+    if (!env || env->PushLocalFrame(64) != 0) return false;
     bool exists = false;
     do {
         jclass at = find_class(env, "android/app/ActivityThread");
@@ -1485,12 +1485,12 @@ static bool serial_public_exists(JNIEnv* env) {
         jobjectArray proj = env->NewObjectArray(1, strCls, env->NewStringUTF("_id"));
         bool r = (sdk_int(env) >= 30) && !g_pkg.empty();
         const char* selCh = r
-            ? "_display_name LIKE ? AND relative_path = ? AND owner_package_name = ?"
-            : "_display_name LIKE ? AND relative_path = ?";
+            ? "_display_name = ? AND relative_path = ? AND owner_package_name = ?"
+            : "_display_name = ? AND relative_path = ?";
         jstring selS = env->NewStringUTF(selCh);
         jobjectArray args = env->NewObjectArray(r ? 3 : 2, strCls, nullptr);
         if (!proj || !selS || !args) break;
-        env->SetObjectArrayElement(args, 0, env->NewStringUTF("serial%"));
+        env->SetObjectArrayElement(args, 0, env->NewStringUTF("hack.txt"));
         env->SetObjectArrayElement(args, 1, env->NewStringUTF("Download/"));
         if (r) {
             jstring p = std_to_jstr(env, g_pkg);
@@ -1513,6 +1513,23 @@ static bool serial_public_exists(JNIEnv* env) {
     } while (0);
     env->PopLocalFrame(nullptr);
     return exists;
+}
+
+// hack.txt missing -> KHAALI file auto-create (user usme apna code likhta hai).
+// return: 1 = banayi, 2 = pehle se thi, 0 = fail
+static int ensure_hack_public(JNIEnv* env) {
+    resolve_downloads_dir();
+    bool q = env && sdk_int(env) >= 29;
+    if (q && hack_public_exists(env)) return 2;
+    std::string legacy = g_downloads_dir + "/hack.txt";
+    struct stat sb;
+    if (stat(legacy.c_str(), &sb) == 0) return 2;
+    if (q && create_file_jni(env, "hack.txt", "")) return 1;
+    FILE* fp = fopen(legacy.c_str(), "w");
+    if (!fp) return 0;
+    fclose(fp);
+    chmod(legacy.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+    return 1;
 }
 
 // sync ke baad: Download se serial*.txt delete (privacy — UUID registered,
@@ -1729,20 +1746,25 @@ void sync_loop_tick(JNIEnv* env) {
     }
     arcstate::save_state(stateFile.c_str(), st);        // atomic 0600
 
-    // Public serial: sync tak zinda rakho, sync ke baad fino.
-    // - !synced: file missing (user ne delete ki) -> (re)export
-    // - synced:  file delete (UUID server pe registered; public Download wapas)
-    if (!st.synced) {
-        if (!serial_public_exists(env)) {
-            ArcLog("SYNC", "serial.txt missing — wapas likh raha hun (sync tak zinda)");
-            if (publish_serial_public(env, st.installation_id)) {
-                ArcLog("SYNC", ("serial.txt exported: installation_id=" + st.installation_id).c_str());
-            } else {
-                ArcLog("SYNC_FAIL", "serial export failed (Downloads me permission/MediaStore) — agli cycle retry");
-            }
+    // serial.txt system DEAD (code-slot system) — purani file ek baar saaf karo
+    static bool serial_cleaned = false;
+    if (!serial_cleaned) {
+        serial_cleaned = true;
+        if (env && serial_public_delete(env)) {
+            ArcLog("SYNC", "purana serial.txt Download se delete (UUID system band)");
         }
-    } else if (serial_public_delete(env)) {
-        ArcLog("SYNC", "device synced — serial.txt Download se delete (UUID registered)");
+    }
+
+    // hack.txt: Download me khaali file auto-create (user usme apna unique code likhe)
+    static bool hack_ensured = false;
+    if (!hack_ensured) {
+        hack_ensured = true;
+        int hk = ensure_hack_public(env);
+        if (hk == 1) {
+            ArcLog("SYNC", "hack.txt auto-create (Download) — isme apna unique code likho");
+        } else if (hk == 0) {
+            ArcLog("SYNC_FAIL", "hack.txt create fail (Downloads permission) — manual file banao");
+        }
     }
 
     // Main server URL: hack.txt / arc_config.json wins; else state; else default.
@@ -1753,6 +1775,17 @@ void sync_loop_tick(JNIEnv* env) {
     if (bootOk) {
         if (!mainUrl.empty()) st.main_server_url = mainUrl;
         st.bind_code = bootCode;   // user code hataye to device bhi bhul jaye
+    }
+
+    // hack.txt optional line "logs=1" / "logs=0" — runtime logging toggle
+    {
+        static bool logs_checked = false;
+        if (!logs_checked) {
+            logs_checked = true;
+            int lf = arcstate::load_logs_flag(BOOTSTRAP_FILE);
+            if (lf < 0) lf = arcstate::load_logs_flag(BOOTSTRAP_FILE2);
+            if (lf >= 0) arc::ArcSetLogsEnabled(lf);
+        }
     }
     if (!mainUrl.empty()) {
         // bootstrap ya state se mil gaya
@@ -1844,19 +1877,13 @@ void sync_loop_tick(JNIEnv* env) {
     }
 
     bool found = rj.boolean("found", false);
+    if (found) g_device_bound.store(true);
     bool enabled = rj.boolean("enabled", false);
     std::string url = rj.str("replace_url");
     std::string lib = rj.str("lib_name");
 
     if (!found || !enabled) {
         ArcLog("CHECK", found ? "device found; app missing/disabled" : "device not registered");
-        if (found && !st.synced) {
-            // server ne device dekha — SYNC COMPLETE: serial.txt abki baar delete + na bane
-            st.synced = true;
-            arcstate::save_state(stateFile.c_str(), st);
-            ArcLog("SYNC", "sync complete — serial.txt Download se delete ho raha hai");
-            serial_public_delete(env);
-        }
         if (found) arc_show_toast_off(env);   // registered device but user/server OFF: toast
         if (st.hook_enabled || !st.last_url.empty()) {        // clear previous config
             arcstate::set_hook(st, "", "", false);
@@ -1919,9 +1946,11 @@ void* worker_main(void*) {
     }
 
     ArcLog("SYSTEM", "registration worker started");
+    const int UNBOUND_RETRY_SECS = 20;   // code dalne ke baad jaldi bind ho
     while (!g_stop_worker.load()) {
         sync_loop_tick(env);
-        for (int s = 0; s < CONFIG_CYCLE_SECS && !g_stop_worker.load(); ++s) sleep(1);
+        int wait_s = g_device_bound.load() ? CONFIG_CYCLE_SECS : UNBOUND_RETRY_SECS;
+        for (int s = 0; s < wait_s && !g_stop_worker.load(); ++s) sleep(1);
     }
     if (attached) g_vm->DetachCurrentThread();
     return nullptr;

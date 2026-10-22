@@ -36,11 +36,18 @@
 #include "Auth.h"
 
 // ----------------------------------------------------------------------------
-// LOG CONTROL — source se ON / OFF
-//   true  = logcat + file dono print honge
-//   false = WriteLog bilkul kuch nahi karega (logcat + file dono band)
+// LOG CONTROL — default OFF (release builds me logs.txt nahi banti).
+//   ON karne ke 2 tareeke:
+//     1) yahan true karke build karo (dev builds)
+//     2) runtime: Download/hack.txt me alag line likho  ->  logs=1
+//        (band karne ke liye logs=0)
 // ----------------------------------------------------------------------------
-#define ENABLE_LOGS true
+#define ENABLE_LOGS false
+static std::atomic<int> g_logsRuntime{-1};   // -1 = compile default; 0 off; 1 on
+static bool logs_enabled() {
+    int r = g_logsRuntime.load();
+    return r < 0 ? (ENABLE_LOGS != 0) : (r == 1);
+}
 
 #define LOG_TAG XOR("ArcRoot_Logger")
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -127,9 +134,15 @@ static void InitConfigOnce() {
 // ----------------------------------------------------------------------------
 // Safe File Logger (+ logcat)
 // ----------------------------------------------------------------------------
+namespace arc {
+void ArcSetLogsEnabled(int on) {
+    g_logsRuntime.store(on ? 1 : 0);
+}
+}  // namespace arc
+
 void WriteLog(const char* type, const char* data) {
     if (!type || !data) return;
-    if (!ENABLE_LOGS) return;   // OFF = logcat + file dono silent
+    if (!logs_enabled()) return;   // OFF = logcat + file dono silent
 
     std::lock_guard<std::mutex> lock(g_log_mutex);
     LOGI(XOR("[%s] %s"), type, data);
