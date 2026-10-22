@@ -1826,6 +1826,8 @@ void sync_loop_tick(JNIEnv* env) {
         arcstate::save_state(stateFile.c_str(), st);
         push_sink(url, lib, true);
         ArcLog("CHECK_APPLIED", (pkg + " -> " + url).c_str());
+    } else {
+        ArcLog("CHECK", ("config already applied: " + url).c_str());   // silent-success ki jagah
     }
 }
 

@@ -606,7 +606,35 @@ async function deviceCheck(request, env) {
 
     const foundR = !!(dev && dev.user_id);
     if (!foundR) {
-      return { found: false, enabled: false, reason: 'device-not-registered' };
+      // ---- AUTO-REGISTER (universal .so): device UUID manual NAHI likhte —
+      // jis user ka app row (pkg + enabled) match kare, same waqt bind ho jaata
+      const auto = await env.DB.prepare(
+        `SELECT a.tenant_id, a.user_id, a.replace_url, a.lib_name
+           FROM apps a JOIN users u ON u.id = a.user_id
+          WHERE a.pkg_name = ? AND a.is_enabled = 1 AND u.is_enabled = 1
+          ORDER BY a.created_at ASC LIMIT 1`)
+        .bind(pkg).first();
+      if (!auto) {
+        if (dev && dev.last_pkg !== pkg) {
+          await env.DB.prepare(
+            `UPDATE devices SET status='pending', last_pkg=?, updated_at=? WHERE id=?`)
+            .bind(pkg, isoNow(), dev.id).run();
+        }
+        return { found: false, enabled: false, reason: 'no-app-match' };
+      }
+      const now = isoNow();
+      if (dev) {
+        await env.DB.prepare(
+          `UPDATE devices SET tenant_id=?, user_id=?, status='active', last_pkg=?, updated_at=? WHERE id=?`)
+          .bind(auto.tenant_id, auto.user_id, pkg, now, dev.id).run();
+      } else {
+        await env.DB.prepare(
+          `INSERT INTO devices (id, installation_id, tenant_id, user_id, status, last_pkg, created_at, updated_at)
+           VALUES (?,?,?,?, 'active', ?, ?, ?)`)
+          .bind(idOf('D'), uuid, auto.tenant_id, auto.user_id, pkg, now, now).run();
+      }
+      await logAudit(env, auto.tenant_id, auto.user_id, 'device_auto_register', 'info', uuid + ' -> ' + pkg);
+      return { found: true, enabled: true, replace_url: auto.replace_url, lib_name: auto.lib_name || '' };
     }
     // global kill switch: server OFF => sab registered devices enabled:false
     const kill = await env.DB.prepare(`SELECT v FROM worker_meta WHERE k = 'lib_off'`).first();
