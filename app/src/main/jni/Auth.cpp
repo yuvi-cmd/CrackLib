@@ -312,10 +312,11 @@ void arcsec_gf128_mul(const uint8_t a[16], const uint8_t b[16], uint8_t out[16])
     if ((a[i >> 3] >> (7 - (i & 7))) & 1) {
       for (int j = 0; j < 16; ++j) X[j] ^= V[j];
     }
-    uint8_t msb = (uint8_t)(V[0] & 0x80);
+    // fall-out bit = string ka AKHRI bit (V[15] bit0); shift usko bahar phenkta
+    uint8_t lsb = (uint8_t)(V[15] & 1);
     for (int j = 15; j > 0; --j) V[j] = (uint8_t)((V[j] >> 1) | ((V[j - 1] & 1) << 7));
     V[0] >>= 1;
-    if (msb) V[15] ^= 0xe1;
+    if (lsb) V[0] ^= 0xe1;   // GCM poly R = 0xe1..0 — top byte par
   }
   memcpy(out, X, 16);
 }

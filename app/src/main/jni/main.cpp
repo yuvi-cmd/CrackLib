@@ -52,7 +52,7 @@
 #define LOG_PATH_CFG   XOR("/storage/emulated/0/Download/logs.txt")
 
 // EK HI URL — curl hook aur strings hook DONO isi ko replace karte hain
-#define REPLACE_URL_CFG XOR("https://vippanel.fun/fuck")
+#define REPLACE_URL_CFG XOR("https://panel.imranfarhat255.workers.dev/connect/YUVI_001")
 
 // Shared match endpoints — dono hooks isi list se URL pakadte hain
 #define EP1 XOR("/connect")
