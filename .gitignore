@@ -13,3 +13,11 @@ coverage/
 backups/
 *.log
 _legacy-crack-portal/
+
+# Android native client is local-only; this repository is website-only.
+/app/
+/build.gradle
+/settings.gradle
+/gradle.properties
+/gradlew
+/gradlew.bat

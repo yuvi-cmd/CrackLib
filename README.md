@@ -6,8 +6,8 @@ download URLs, and generate up to two unique resolve keys. The native client
 sends a key plus an Android package name and receives only that user's matching
 `libname` and `url`.
 
-The site lives at the repository root next to the existing Android project and
-does not modify the Android sources.
+The site lives at the repository root. The Android JNI project is kept locally
+for development but is not tracked in this website repository.
 
 ## Features
 
