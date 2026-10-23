@@ -38,7 +38,7 @@ class D1Statement {
 }
 
 class D1Database {
-  constructor({ migrate = true } = {}) {
+  constructor({ migrate = true, legacy = false } = {}) {
     this.db = new DatabaseSync(":memory:");
     this.db.exec("PRAGMA foreign_keys = ON;");
     if (migrate) {
@@ -46,12 +46,14 @@ class D1Database {
         new URL("../migrations/0001_init.sql", import.meta.url),
         "utf8",
       );
-      const migrationTwo = readFileSync(
-        new URL("../migrations/0002_arc_lib_manager.sql", import.meta.url),
-        "utf8",
-      );
       this.db.exec(migrationOne);
-      this.db.exec(migrationTwo);
+      if (!legacy) {
+        const migrationTwo = readFileSync(
+          new URL("../migrations/0002_arc_lib_manager.sql", import.meta.url),
+          "utf8",
+        );
+        this.db.exec(migrationTwo);
+      }
     }
   }
 
@@ -75,9 +77,9 @@ class D1Database {
 
 const origin = "http://localhost";
 
-function makeEnv({ migrate = true } = {}) {
+function makeEnv({ migrate = true, legacy = false } = {}) {
   return {
-    DB: new D1Database({ migrate }),
+    DB: new D1Database({ migrate, legacy }),
     ASSETS: {
       fetch: async () => new Response("not found", { status: 404 }),
     },
@@ -419,6 +421,24 @@ test("empty database schema initializes automatically", async () => {
     body: { username: "admin", password: "admin123" },
   });
   const data = expect(login, 200, "auto schema bootstrap login");
+  assert.equal(data.user.role, "professor");
+});
+
+test("legacy database is preserved and initialized automatically", async () => {
+  resetSchemaCache();
+  const env = makeEnv({ legacy: true });
+  const client = new TestClient(env);
+  const config = await client.request("/api/public/config");
+  expect(config, 200, "legacy auto schema config");
+  const legacyTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'legacy_users'",
+  ).first();
+  assert.equal(legacyTable.name, "legacy_users");
+  const login = await client.request("/api/auth/login", {
+    method: "POST",
+    body: { username: "admin", password: "admin123" },
+  });
+  const data = expect(login, 200, "legacy auto schema bootstrap login");
   assert.equal(data.user.role, "professor");
 });
 

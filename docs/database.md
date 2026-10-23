@@ -149,5 +149,7 @@ expired sessions, and audit entries older than one year.
 
 A fresh/empty D1 database is initialized by the Worker on the first API
 request. The initializer uses only `CREATE TABLE/INDEX IF NOT EXISTS`, so it
-does not delete data. A database that already contains legacy tables still
-needs the one-time `0002_arc_lib_manager.sql` migration after a backup.
+does not delete data. If legacy tables exist, conflicting tables (`users`,
+`sessions`, `apps`, `audit_logs`) are renamed to `legacy_*` and preserved
+before the new schema is created. The destructive `0002` migration is only for
+an intentional clean reset.

@@ -105,8 +105,9 @@ route to match your account.
    ```
 
 2. A new/empty D1 database initializes itself: the Worker creates missing
-   tables and indexes on the first API request. For an existing legacy
-   database, authenticate and apply the destructive migration manually:
+   tables and indexes on the first API request. If legacy tables exist, they
+   are renamed to `legacy_*` and preserved, then the new schema is created.
+   The destructive `0002` migration remains available for a clean manual reset:
 
    ```bash
    npm run wrangler -- login
@@ -182,9 +183,10 @@ PBKDF2, and API keys are hashed with SHA-256. If you set peppers, keep them
 stable; changing them breaks existing password and key hashes.
 
 An empty database is initialized automatically on the first API request. If
-the database contains legacy tables from the old portal, run the one-time
-`0002` migration (after a backup) because the automatic initializer does not
-drop or alter existing tables.
+the database contains legacy tables from the old portal, the initializer
+renames conflicting tables to `legacy_*` and preserves their data, then creates
+the new schema. Run `0002` manually only if you intentionally want a clean
+destructive reset.
 
 **Bootstrap warning:** `admin` / `admin123` exists only to get the first
 professor session on an empty database. Change it from Settings immediately,

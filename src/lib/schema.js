@@ -89,11 +89,58 @@ const SCHEMA_STATEMENTS = [
 let schemaReady = false;
 let schemaPromise = null;
 
+async function tableExists(env, name) {
+  const row = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+  )
+    .bind(name)
+    .first();
+  return Boolean(row);
+}
+
+async function tableColumns(env, name) {
+  const result = await env.DB.prepare(`PRAGMA table_info(${name})`).all();
+  return new Set((result.results || []).map((column) => column.name));
+}
+
+async function migrateLegacyTables(env) {
+  const legacy = [
+    ["users", ["status", "referral_code_id"]],
+    ["sessions", ["csrf_token"]],
+    ["apps", ["package_name"]],
+    ["audit_logs", ["action"]],
+  ];
+  let needed = false;
+  for (const [table, required] of legacy) {
+    if (!(await tableExists(env, table))) continue;
+    const columns = await tableColumns(env, table);
+    if (!required.every((column) => columns.has(column))) {
+      needed = true;
+      break;
+    }
+  }
+  if (!needed) return;
+
+  const statements = [];
+  for (const [table] of legacy) {
+    if (!(await tableExists(env, table))) continue;
+    let target = `legacy_${table}`;
+    if (await tableExists(env, target)) {
+      target = `${target}_${Date.now().toString(36)}`;
+    }
+    statements.push(`ALTER TABLE ${table} RENAME TO ${target}`);
+  }
+  statements.push("DROP INDEX IF EXISTS idx_sessions_user");
+  statements.push("DROP INDEX IF EXISTS idx_apps_user");
+  await env.DB.batch(statements.map((sql) => env.DB.prepare(sql)));
+}
+
 async function initialize(env) {
   if (!env || !env.DB) {
     throw new ApiError(500, "DB_NOT_READY", "Database binding is missing.");
   }
   try {
+    await migrateLegacyTables(env);
     await env.DB.batch(SCHEMA_STATEMENTS.map((sql) => env.DB.prepare(sql)));
   } catch (err) {
     console.error(
