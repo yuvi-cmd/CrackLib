@@ -1,16 +1,33 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { hashPassword, sha256Hex } from "../src/lib/crypto.js";
 import worker from "./worker.js";
 
-const root = dirname(fileURLToPath(import.meta.url));
-const legacySql = readFileSync(join(root, "../migrations/0002_arc_lib_manager.sql"), "utf8")
-  .split("\n")
-  .filter((line) => !line.trim().startsWith("DROP "))
-  .join("\n");
+const encoder = new TextEncoder();
+
+function bytesToHex(bytes) {
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256Hex(value) {
+  return bytesToHex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+}
+
+function base64Url(bytes) {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function hashPassword(password, env = {}) {
+  const iterations = 10000;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const pepper = env.PASSWORD_PEPPER ? `:${env.PASSWORD_PEPPER}` : "";
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password + pepper), "PBKDF2", false, ["deriveBits"]);
+  const derived = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
+  return `pbkdf2_sha256$${iterations}$${base64Url(salt)}$${base64Url(derived)}`;
+}
+
+const legacySql = "-- ============================================================================\n-- 0002_arc_lib_manager.sql\n-- ARC LIB MANAGER schema.\n--\n-- 0001_init.sql is the legacy portal migration and is intentionally kept so the\n-- D1 migration ledger stays valid for databases where it was already applied.\n-- This migration is forward-only: it removes the legacy tables and creates the\n-- ARC LIB MANAGER schema.\n-- ============================================================================\n\n\nCREATE TABLE users (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  username TEXT NOT NULL COLLATE NOCASE,\n  password_hash TEXT NOT NULL,\n  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'professor')),\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),\n  referral_code_id INTEGER REFERENCES referral_codes(id) ON DELETE SET NULL,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n);\n\nCREATE UNIQUE INDEX idx_users_username ON users(username COLLATE NOCASE);\nCREATE UNIQUE INDEX idx_users_one_professor ON users(role) WHERE role = 'professor';\nCREATE INDEX idx_users_created ON users(created_at DESC);\n\nCREATE TABLE referral_codes (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  code TEXT NOT NULL COLLATE NOCASE,\n  description TEXT,\n  account_limit INTEGER NOT NULL CHECK (account_limit >= 1),\n  registrations_used INTEGER NOT NULL DEFAULT 0 CHECK (registrations_used >= 0),\n  expires_at TEXT,\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled', 'revoked')),\n  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),\n  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  CHECK (registrations_used <= account_limit)\n);\n\nCREATE UNIQUE INDEX idx_referrals_code ON referral_codes(code COLLATE NOCASE);\nCREATE UNIQUE INDEX idx_referrals_one_default ON referral_codes(is_default) WHERE is_default = 1;\nCREATE INDEX idx_referrals_created ON referral_codes(created_at DESC);\n\nCREATE TABLE sessions (\n  id TEXT PRIMARY KEY,\n  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  csrf_token TEXT NOT NULL,\n  created_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL,\n  user_agent TEXT,\n  ip_hash TEXT\n);\n\nCREATE INDEX idx_sessions_user ON sessions(user_id);\nCREATE INDEX idx_sessions_expires ON sessions(expires_at);\n\nCREATE TABLE user_keys (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  key_hash TEXT NOT NULL UNIQUE,\n  key_prefix TEXT NOT NULL,\n  key_value TEXT,\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),\n  created_at TEXT NOT NULL,\n  revoked_at TEXT,\n  last_used_at TEXT\n);\n\nCREATE INDEX idx_keys_user_status ON user_keys(user_id, status);\nCREATE INDEX idx_keys_last_used ON user_keys(last_used_at DESC);\n\nCREATE TABLE apps (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  app_name TEXT,\n  package_name TEXT NOT NULL COLLATE NOCASE,\n  url TEXT NOT NULL,\n  lib_name TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n);\n\nCREATE UNIQUE INDEX idx_apps_user_pkg ON apps(user_id, package_name COLLATE NOCASE);\nCREATE INDEX idx_apps_user ON apps(user_id);\n\nCREATE TABLE audit_logs (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,\n  action TEXT NOT NULL,\n  target_type TEXT,\n  target_id TEXT,\n  created_at TEXT NOT NULL,\n  safe_metadata TEXT\n);\n\nCREATE INDEX idx_audit_actor_time ON audit_logs(actor_user_id, created_at DESC);\nCREATE INDEX idx_audit_time ON audit_logs(created_at DESC);\n\nCREATE TABLE rate_limits (\n  bucket TEXT PRIMARY KEY,\n  count INTEGER NOT NULL,\n  window_start INTEGER NOT NULL\n);\n\nCREATE INDEX idx_rate_window ON rate_limits(window_start);";
 
 class Statement {
   constructor(db, sql, params = []) {

@@ -1,26 +1,8 @@
-/build
-.gradle
-local.properties
-.DS_Store
-
 node_modules/
 .wrangler/
 .dev.vars
 .env
 .env.*
-!.env.example
 coverage/
-backups/
 *.log
-_legacy-crack-portal/
-
-# Android native client is local-only; this repository is website-only.
-/app/
-/build.gradle
-/settings.gradle
-/gradle.properties
-/gradlew
-/gradlew.bat
-
-# Local standalone copy of the website/server source.
-/Server/
+.DS_Store
