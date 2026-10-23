@@ -24,7 +24,7 @@ const student = {
 
 test("professor more menu and referral sheets open as mobile panels", async () => {
   const { window, document, go } = await bootApp({
-    path: "/professor/users",
+    path: "/users",
     routes: {
       "GET /api/auth/me": { user: professor, csrf_token: "csrf-token", max_active_keys: 2 },
       "GET /api/professor/users?q=&page=1&limit=20": {
@@ -71,7 +71,7 @@ test("professor more menu and referral sheets open as mobile panels", async () =
   await waitFor(() => document.querySelector("#password-form"));
   assert.equal(document.querySelector("#modal-root").innerHTML, "");
 
-  await go("/professor/referrals");
+  await go("/referrals");
   await waitFor(() => document.body.textContent.includes("Batch 2026"));
   click(window, document, '[data-action="referral-create"]');
   await waitFor(() => document.querySelector("#referral-form"));

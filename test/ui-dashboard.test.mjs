@@ -62,13 +62,13 @@ test("user dashboard, apps, keys and settings render", async () => {
   assert.match(document.querySelector(".bottom-nav").textContent, /Home/);
   assert.match(document.body.textContent, /Command center/);
 
-  click(window, document, 'a[href="/dashboard?tab=apps"]');
+  click(window, document, 'a[href="/apps"]');
   await waitFor(() => document.body.textContent.includes("com.example.game"));
   assert.match(document.body.textContent, /libDemo\.so/);
   assert.ok(document.querySelector(".app-mobile-item"));
   assert.match(document.querySelector(".app-mobile-item").textContent, /Demo Game/);
 
-  click(window, document, 'a[href="/dashboard?tab=keys"]');
+  click(window, document, 'a[href="/keys"]');
   await waitFor(() => document.body.textContent.includes("ARC-AbCdEfGh"));
   assert.match(document.body.textContent, /1 of 2 active/);
   assert.ok(document.querySelector(".key-mobile-item"));

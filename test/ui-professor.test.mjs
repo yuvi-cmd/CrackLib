@@ -24,7 +24,7 @@ const student = {
 
 test("professor user list, detail modal and referrals render", async () => {
   const { window, document, go } = await bootApp({
-    path: "/professor/users",
+    path: "/users",
     routes: {
       "GET /api/auth/me": { user: professor, csrf_token: "csrf-token", max_active_keys: 2 },
       "GET /api/professor/users?q=&page=1&limit=20": {
@@ -77,7 +77,7 @@ test("professor user list, detail modal and referrals render", async () => {
   click(window, document, '#modal-root [data-action="close-modal"]');
   await waitFor(() => document.querySelector("#modal-root").innerHTML === "");
 
-  await go("/professor/referrals");
+  await go("/referrals");
   await waitFor(() => document.body.textContent.includes("Batch 2026"));
   assert.match(document.body.textContent, /1 \/ 50/);
   assert.match(document.body.textContent, /default/);

@@ -12,7 +12,7 @@ test("app actions open sheets without desktop table dependencies", async () => {
   };
 
   const { window, document } = await bootApp({
-    path: "/dashboard?tab=apps",
+    path: "/apps",
     routes: {
       "GET /api/auth/me": { user, csrf_token: "csrf-token", max_active_keys: 2 },
       "GET /api/apps?q=&page=1&limit=10": {

@@ -268,12 +268,12 @@ function layout(active, title, subtitle, content) {
 
   const mobileNav = professor
     ? `${mobileLink("overview", "/dashboard", "Home", "grid")}
-       ${mobileLink("apps", "/dashboard?tab=apps", "Apps", "package")}
-       ${mobileLink("keys", "/dashboard?tab=keys", "Keys", "key")}
+       ${mobileLink("apps", "/apps", "Apps", "package")}
+       ${mobileLink("keys", "/keys", "Keys", "key")}
        <button type="button" data-action="open-more" class="bottom-nav-link ${moreActive ? "active" : ""}" aria-label="Open more options">${icon("menu")}<span>More</span></button>`
     : `${mobileLink("overview", "/dashboard", "Home", "grid")}
-       ${mobileLink("apps", "/dashboard?tab=apps", "Apps", "package")}
-       ${mobileLink("keys", "/dashboard?tab=keys", "Keys", "key")}
+       ${mobileLink("apps", "/apps", "Apps", "package")}
+       ${mobileLink("keys", "/keys", "Keys", "key")}
        ${mobileLink("settings", "/settings", "Settings", "settings")}`;
 
   $("#root").innerHTML = `<div class="app-shell">
@@ -289,16 +289,16 @@ function layout(active, title, subtitle, content) {
         <p class="nav-label">Workspace</p>
         <div class="space-y-1">
           ${navLink("overview", "/dashboard", "Overview", "grid")}
-          ${navLink("apps", "/dashboard?tab=apps", "Applications", "package")}
-          ${navLink("keys", "/dashboard?tab=keys", "Unique keys", "key")}
+          ${navLink("apps", "/apps", "Applications", "package")}
+          ${navLink("keys", "/keys", "Unique keys", "key")}
           ${navLink("settings", "/settings", "Settings", "settings")}
         </div>
         ${
           professor
             ? `<p class="nav-label">Professor</p>
                <div class="space-y-1">
-                 ${navLink("p-users", "/professor/users", "User accounts", "users")}
-                 ${navLink("p-referrals", "/professor/referrals", "Referral codes", "ticket")}
+                 ${navLink("p-users", "/users", "User accounts", "users")}
+                 ${navLink("p-referrals", "/referrals", "Referral codes", "ticket")}
                </div>`
             : ""
         }
@@ -495,26 +495,34 @@ async function renderRoute() {
     return;
   }
 
+  if (path === "/key") return navigate("/keys", { replace: true });
+  if (path === "/professor" || path === "/professor/users") return navigate("/users", { replace: true });
+  if (path === "/professor/referrals") return navigate("/referrals", { replace: true });
+
+  if (path === "/dashboard") {
+    const tab = params.get("tab");
+    if (tab === "apps") return navigate("/apps", { replace: true });
+    if (tab === "keys") return navigate("/keys", { replace: true });
+    if (tab) return navigate("/dashboard", { replace: true });
+  }
+
   if (!state.user) {
     navigate("/login", { replace: true });
     return;
   }
 
-  if (path === "/dashboard") {
-    const tab = params.get("tab") || "overview";
-    if (tab === "apps") return renderApps();
-    if (tab === "keys") return renderKeys();
-    return renderOverview();
-  }
-
+  if (path === "/dashboard") return renderOverview();
+  if (path === "/apps") return renderApps();
+  if (path === "/keys") return renderKeys();
   if (path === "/settings") return renderSettings();
-  if (path === "/professor/users" || path === "/professor/referrals") {
+
+  if (path === "/users" || path === "/referrals") {
     if (state.user.role !== "professor") {
       toast("Professor access is required.", "err");
       navigate("/dashboard", { replace: true });
       return;
     }
-    if (path.endsWith("/users")) return renderProfessorUsers();
+    if (path === "/users") return renderProfessorUsers();
     return renderReferrals();
   }
 
@@ -540,8 +548,8 @@ async function renderOverview() {
           <h2 class="hero-title">Welcome back, ${esc(state.user.username)}</h2>
           <p class="hero-text">Your resolution infrastructure is online. ${stats.active_keys ?? 0} active ${Number(stats.active_keys) === 1 ? "key" : "keys"} ready for native clients.</p>
           <div class="mt-5 flex flex-col gap-2 sm:flex-row">
-            <a class="hero-action" href="/dashboard?tab=keys" data-link>${icon("key", "h-4 w-4")} Generate a key</a>
-            <a class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white transition hover:bg-white/15" href="/dashboard?tab=apps" data-link>${icon("plus", "h-4 w-4")} Add application</a>
+            <a class="hero-action" href="/keys" data-link>${icon("key", "h-4 w-4")} Generate a key</a>
+            <a class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white transition hover:bg-white/15" href="/apps" data-link>${icon("plus", "h-4 w-4")} Add application</a>
           </div>
         </div>
       </section>
@@ -588,11 +596,11 @@ async function renderOverview() {
             <span class="text-slate-400">${icon("arrow", "h-4 w-4")}</span>
           </div>
           <div class="mt-4 grid grid-cols-2 gap-2.5 xl:grid-cols-1">
-            <a class="quick-action" href="/dashboard?tab=apps" data-link>
+            <a class="quick-action" href="/apps" data-link>
               <span class="stat-icon">${icon("plus", "h-4 w-4")}</span>
               <span class="mt-3 flex items-center justify-between gap-2">Add application ${icon("arrow", "h-3.5 w-3.5")}</span>
             </a>
-            <a class="quick-action" href="/dashboard?tab=keys" data-link>
+            <a class="quick-action" href="/keys" data-link>
               <span class="stat-icon">${icon("key", "h-4 w-4")}</span>
               <span class="mt-3 flex items-center justify-between gap-2">Generate key ${icon("arrow", "h-3.5 w-3.5")}</span>
             </a>
@@ -873,7 +881,7 @@ async function loadKeys() {
                 </table></div>
                 <div class="divide-y divide-slate-100 md:hidden">${items
                   .map(
-                    (item) => `<article class="key-mobile-item p-4">
+                    (item) => `<article class="key-mobile-item min-w-0 overflow-hidden p-4">
                       <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
                           <p class="meta-label">Key prefix</p>
@@ -905,7 +913,7 @@ async function loadKeys() {
           }
         </section>
 
-        <aside class="space-y-5">
+        <aside class="min-w-0 space-y-5">
           <section class="surface p-5">
             <h2 class="section-title">Key safety</h2>
             <ul class="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-500">
@@ -918,7 +926,7 @@ async function loadKeys() {
           <section class="surface p-5">
             <h2 class="section-title">Resolve example</h2>
             <p class="section-sub">Send the key and package to the API.</p>
-            <pre class="code-block mt-3">POST ${esc(location.origin)}/api/v1/resolve
+            <pre class="code-block mt-3 max-w-full">POST ${esc(location.origin)}/api/v1/resolve
 Content-Type: application/json
 
 {"key":"ARC-…","pkg":"com.example.game"}</pre>
@@ -981,7 +989,7 @@ function renderSettings() {
       </form>
     </section>
 
-    <aside class="space-y-5">
+    <aside class="min-w-0 space-y-5">
       <section class="surface p-5">
         <h2 class="section-title">Account</h2>
         <div class="mt-3 space-y-3 text-sm">
@@ -1276,7 +1284,7 @@ function renderReferrals() {
         <div id="referrals-area">${loadingRows(4)}</div>
       </section>
 
-      <aside class="space-y-5">
+      <aside class="min-w-0 space-y-5">
         <section class="surface p-5">
           <span class="eyebrow">How it works</span>
           <h2 class="mt-1 text-lg font-semibold tracking-tight text-slate-950">Invite-only access</h2>
@@ -1518,8 +1526,8 @@ function openMoreMenu() {
   openModal({
     title: "More",
     body: `<div class="space-y-2">
-      ${professor ? `<a class="more-link" href="/professor/users" data-link><span class="stat-icon">${icon("users", "h-4 w-4")}</span><span class="flex-1">User accounts</span>${icon("arrow", "h-4 w-4 text-slate-400")}</a>
-      <a class="more-link" href="/professor/referrals" data-link><span class="stat-icon">${icon("ticket", "h-4 w-4")}</span><span class="flex-1">Referral codes</span>${icon("arrow", "h-4 w-4 text-slate-400")}</a>` : ""}
+      ${professor ? `<a class="more-link" href="/users" data-link><span class="stat-icon">${icon("users", "h-4 w-4")}</span><span class="flex-1">User accounts</span>${icon("arrow", "h-4 w-4 text-slate-400")}</a>
+      <a class="more-link" href="/referrals" data-link><span class="stat-icon">${icon("ticket", "h-4 w-4")}</span><span class="flex-1">Referral codes</span>${icon("arrow", "h-4 w-4 text-slate-400")}</a>` : ""}
       <a class="more-link" href="/settings" data-link><span class="stat-icon">${icon("settings", "h-4 w-4")}</span><span class="flex-1">Settings</span>${icon("arrow", "h-4 w-4 text-slate-400")}</a>
       <button class="more-link w-full text-rose-600" data-action="logout"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">${icon("logout", "h-4 w-4")}</span><span class="flex-1 text-left">Sign out</span></button>
     </div>`,
@@ -1560,7 +1568,7 @@ async function handleLogin(form) {
     state.csrf = result.csrf_token;
     state.maxActiveKeys = result.max_active_keys || 2;
     toast(`Welcome back, ${result.user.username}.`, "ok");
-    navigate(result.user.role === "professor" ? "/professor/users" : "/dashboard", { replace: true });
+    navigate(result.user.role === "professor" ? "/users" : "/dashboard", { replace: true });
   } catch (error) {
     toast(error.message, "err");
   } finally {
@@ -1585,7 +1593,7 @@ async function handleRegister(form) {
     state.csrf = result.csrf_token;
     state.maxActiveKeys = result.max_active_keys || 2;
     toast("Account created. Add your first application.", "ok");
-    navigate("/dashboard?tab=apps", { replace: true });
+    navigate("/apps", { replace: true });
   } catch (error) {
     toast(error.message, "err");
   } finally {
