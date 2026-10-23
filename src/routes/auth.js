@@ -30,6 +30,35 @@ async function ipBucket(env, prefix, request) {
   return `${prefix}:${digest.slice(0, 32)}`;
 }
 
+const DEFAULT_PROFESSOR_USERNAME = "admin";
+const DEFAULT_PROFESSOR_PASSWORD = "admin123";
+
+async function ensureDefaultProfessor(env, username, password) {
+  if (String(env.ALLOW_DEFAULT_PROFESSOR ?? "true").toLowerCase() === "false") return;
+  if (username.toLowerCase() !== DEFAULT_PROFESSOR_USERNAME) return;
+  if (password !== DEFAULT_PROFESSOR_PASSWORD) return;
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM users WHERE role = 'professor' LIMIT 1",
+  ).first();
+  if (existing) return;
+
+  const now = new Date().toISOString();
+  const passwordHash = await hashPassword(DEFAULT_PROFESSOR_PASSWORD, env);
+  try {
+    const result = await env.DB.prepare(
+      `INSERT INTO users (username, password_hash, role, status, referral_code_id, created_at, updated_at)
+       VALUES (?, ?, 'professor', 'active', NULL, ?, ?)`,
+    )
+      .bind(DEFAULT_PROFESSOR_USERNAME, passwordHash, now, now)
+      .run();
+    const id = Number(result.meta.last_row_id);
+    await writeAudit(env, id, "professor.bootstrap", "user", id, {});
+  } catch (err) {
+    if (!/UNIQUE|constraint/i.test(String(err && err.message))) throw err;
+  }
+}
+
 export async function publicConfig({ env }) {
   const referral = await env.DB.prepare(
     `SELECT code, status, expires_at, registrations_used, account_limit
@@ -115,6 +144,7 @@ export async function login({ request, env }) {
   }
 
   await rateLimit(env, `login:user:${username.toLowerCase()}`, 10, 900);
+  await ensureDefaultProfessor(env, username, password);
 
   const user = await env.DB.prepare(
     `SELECT id, username, password_hash, role, status, created_at

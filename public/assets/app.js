@@ -193,7 +193,7 @@ function statCard(iconName, label, value, hint) {
     <span class="stat-icon">${icon(iconName, "h-5 w-5")}</span>
     <div class="min-w-0">
       <p class="text-xs font-medium uppercase tracking-wider text-slate-500">${esc(label)}</p>
-      <p class="mt-1 truncate text-2xl font-semibold text-white">${esc(value)}</p>
+      <p class="mt-1 truncate text-2xl font-semibold text-slate-900">${esc(value)}</p>
       <p class="mt-0.5 text-xs text-slate-500">${esc(hint)}</p>
     </div>
   </div>`;
@@ -201,16 +201,16 @@ function statCard(iconName, label, value, hint) {
 
 function emptyState(iconName, title, text) {
   return `<div class="table-empty">
-    <span class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/5 text-slate-400">${icon(iconName)}</span>
-    <p class="text-sm font-medium text-slate-200">${esc(title)}</p>
+    <span class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100/80 text-slate-500">${icon(iconName)}</span>
+    <p class="text-sm font-medium text-slate-700">${esc(title)}</p>
     <p class="mt-1 text-xs text-slate-500">${esc(text)}</p>
   </div>`;
 }
 
 function errorPanel(message) {
   return `<div class="card p-8 text-center">
-    <span class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-rose-500/10 text-rose-300">${icon("alert")}</span>
-    <p class="text-sm text-slate-200">${esc(message || "Could not load this page.")}</p>
+    <span class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-600">${icon("alert")}</span>
+    <p class="text-sm text-slate-700">${esc(message || "Could not load this page.")}</p>
     <button class="btn-ghost mt-4" data-action="reload-page">${icon("refresh", "h-4 w-4")} Try again</button>
   </div>`;
 }
@@ -219,7 +219,7 @@ function loadingRows(cols) {
   return `<div class="space-y-3 p-4">${Array.from({ length: 4 })
     .map(
       () =>
-        `<div class="flex animate-pulse items-center gap-4"><div class="h-3 w-1/3 rounded bg-white/10"></div><div class="h-3 w-1/6 rounded bg-white/5"></div><div class="h-3 w-1/5 rounded bg-white/5"></div><div class="ml-auto h-3 w-16 rounded bg-white/5"></div></div>`,
+        `<div class="flex animate-pulse items-center gap-4"><div class="h-3 w-1/3 rounded bg-slate-200/70"></div><div class="h-3 w-1/6 rounded bg-slate-100/80"></div><div class="h-3 w-1/5 rounded bg-slate-100/80"></div><div class="ml-auto h-3 w-16 rounded bg-slate-100/80"></div></div>`,
     )
     .join("")}</div>`;
 }
@@ -228,11 +228,11 @@ function pager(total, page, limit, action) {
   const pages = Math.max(1, Math.ceil(total / limit));
   const start = total === 0 ? 0 : (page - 1) * limit + 1;
   const end = Math.min(total, page * limit);
-  return `<div class="flex flex-col gap-3 border-t border-white/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+  return `<div class="flex flex-col gap-3 border-t border-slate-200/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
     <p class="text-xs text-slate-500">Showing ${start}–${end} of ${total}</p>
     <div class="flex items-center gap-2">
       <button class="btn-ghost btn-sm" data-action="${action}" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
-      <span class="px-2 text-xs text-slate-400">Page ${page} / ${pages}</span>
+      <span class="px-2 text-xs text-slate-500">Page ${page} / ${pages}</span>
       <button class="btn-ghost btn-sm" data-action="${action}" data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Next</button>
     </div>
   </div>`;
@@ -253,31 +253,35 @@ function navigate(path, { replace = false } = {}) {
   renderRoute();
 }
 
-function setSidebar(open) {
-  const sidebar = $("#sidebar");
-  const overlay = $("#sidebar-overlay");
-  if (!sidebar || !overlay) return;
-  sidebar.classList.toggle("-translate-x-full", !open);
-  overlay.classList.toggle("hidden", !open);
-}
-
 function layout(active, title, subtitle, content) {
   const user = state.user;
   const professor = user.role === "professor";
   const navLink = (key, href, label, iconName) =>
     `<a href="${href}" data-link class="sidebar-link ${active === key ? "active" : ""}">${icon(iconName, "h-[18px] w-[18px]")}<span>${label}</span></a>`;
+  const mobileLink = (key, href, label, iconName) =>
+    `<a href="${href}" data-link class="mobile-nav-link ${active === key ? "active" : ""}">${icon(iconName)}<span>${label}</span></a>`;
+
+  const mobileNav = professor
+    ? `${mobileLink("overview", "/dashboard", "Home", "grid")}
+       ${mobileLink("apps", "/dashboard?tab=apps", "Apps", "package")}
+       ${mobileLink("keys", "/dashboard?tab=keys", "Keys", "key")}
+       ${mobileLink("p-users", "/professor/users", "Users", "users")}
+       ${mobileLink("p-referrals", "/professor/referrals", "Codes", "ticket")}`
+    : `${mobileLink("overview", "/dashboard", "Home", "grid")}
+       ${mobileLink("apps", "/dashboard?tab=apps", "Apps", "package")}
+       ${mobileLink("keys", "/dashboard?tab=keys", "Keys", "key")}
+       ${mobileLink("settings", "/settings", "Settings", "settings")}`;
 
   $("#root").innerHTML = `<div class="min-h-screen lg:flex">
-    <div id="sidebar-overlay" class="fixed inset-0 z-30 hidden bg-black/60 backdrop-blur-sm lg:hidden" data-action="close-sidebar"></div>
-    <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col border-r border-white/10 bg-ink-900/95 backdrop-blur transition-transform duration-200 lg:static lg:translate-x-0">
-      <div class="flex h-16 items-center gap-3 border-b border-white/10 px-5">
-        <span class="brand-mark">${icon("shield", "h-5 w-5")}</span>
+    <aside id="sidebar" class="hidden w-72 shrink-0 flex-col border-r border-white/70 bg-white/55 backdrop-blur-xl lg:sticky lg:top-0 lg:flex lg:h-screen">
+      <div class="flex h-20 items-center gap-3 px-5">
+        <span class="brand-mark h-10 w-10">${icon("shield", "h-5 w-5")}</span>
         <div>
-          <p class="text-sm font-bold tracking-[0.18em] text-white">ARC LIB</p>
-          <p class="text-[10px] font-medium uppercase tracking-[0.28em] text-accent-400">Manager</p>
+          <p class="text-sm font-bold tracking-[0.18em] text-slate-900">ARC LIB</p>
+          <p class="text-[10px] font-medium uppercase tracking-[0.28em] text-emerald-600">Manager</p>
         </div>
       </div>
-      <nav class="flex-1 space-y-1 overflow-y-auto p-3">
+      <nav class="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
         <p class="nav-label">Workspace</p>
         ${navLink("overview", "/dashboard", "Overview", "grid")}
         ${navLink("apps", "/dashboard?tab=apps", "Applications", "package")}
@@ -291,48 +295,82 @@ function layout(active, title, subtitle, content) {
             : ""
         }
       </nav>
-      <div class="border-t border-white/10 p-3">
-        <div class="flex items-center gap-3 rounded-xl px-3 py-2">
+      <div class="border-t border-white/70 p-3">
+        <a href="/settings" data-link class="flex items-center gap-3 rounded-2xl border border-white/70 bg-white/60 px-3 py-2.5 transition hover:border-emerald-200 hover:bg-emerald-50/50">
           <span class="avatar">${esc(user.username.slice(0, 2).toUpperCase())}</span>
           <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium text-slate-100">${esc(user.username)}</p>
-            <p class="text-[11px] text-slate-500">${esc(user.role)}</p>
+            <p class="truncate text-sm font-semibold text-slate-900">${esc(user.username)}</p>
+            <p class="text-[11px] capitalize text-slate-500">${esc(user.role)}</p>
           </div>
           ${roleBadge(user.role)}
-        </div>
-        <button class="sidebar-link mt-1 w-full text-rose-300 hover:text-rose-200" data-action="logout">${icon("logout", "h-[18px] w-[18px]")}<span>Sign out</span></button>
+        </a>
+        <button class="sidebar-link mt-1 w-full text-rose-600 hover:bg-rose-50 hover:text-rose-700" data-action="logout">${icon("logout", "h-[18px] w-[18px]")}<span>Sign out</span></button>
       </div>
     </aside>
-    <div class="flex min-h-screen flex-1 flex-col">
-      <header class="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-white/10 bg-ink-950/80 px-4 backdrop-blur sm:px-6 lg:px-10">
+    <div class="flex min-h-screen min-w-0 flex-1 flex-col">
+      <header class="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-white/70 bg-white/65 px-4 backdrop-blur-xl sm:px-6 lg:px-10">
         <div class="flex min-w-0 items-center gap-3">
-          <button class="btn-ghost btn-sm lg:hidden" data-action="toggle-sidebar" aria-label="Open menu">${icon("menu", "h-5 w-5")}</button>
+          <span class="brand-mark h-9 w-9 lg:hidden">${icon("shield", "h-[18px] w-[18px]")}</span>
           <div class="min-w-0">
-            <h1 class="truncate text-base font-semibold text-white sm:text-lg">${esc(title)}</h1>
+            <h1 class="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">${esc(title)}</h1>
             <p class="truncate text-xs text-slate-500">${esc(subtitle)}</p>
           </div>
         </div>
-        <span class="hidden items-center gap-2 rounded-full border border-accent-500/30 bg-accent-500/10 px-3 py-1 text-xs font-medium text-accent-300 sm:flex">
-          <span class="h-1.5 w-1.5 rounded-full bg-accent-400"></span> Protected session
-        </span>
+        <div class="flex shrink-0 items-center gap-2">
+          <span class="hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 sm:flex">
+            <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"></span> Protected
+          </span>
+          <a href="/settings" data-link class="avatar lg:hidden" aria-label="Account settings">${esc(user.username.slice(0, 2).toUpperCase())}</a>
+        </div>
       </header>
-      <main id="page-content" class="w-full max-w-[1500px] flex-1 px-4 py-6 sm:px-6 lg:px-10">${content}</main>
+      <main id="page-content" class="w-full max-w-[1500px] flex-1 px-4 pb-28 pt-5 sm:px-6 sm:pt-6 lg:px-10 lg:pb-10">${content}</main>
     </div>
+    <nav class="mobile-nav" aria-label="Primary">${mobileNav}</nav>
   </div>`;
 }
 
 function authLayout(content) {
-  return `<div class="auth-bg flex min-h-screen items-center justify-center px-4 py-10">
-    <div class="relative z-10 w-full max-w-md">
-      <div class="mb-6 flex items-center justify-center gap-3">
-        <span class="brand-mark h-11 w-11">${icon("shield", "h-6 w-6")}</span>
-        <div>
-          <p class="text-lg font-bold tracking-[0.2em] text-white">ARC LIB</p>
-          <p class="text-[10px] font-semibold uppercase tracking-[0.32em] text-accent-400">Manager</p>
+  const feature = (iconName, title, text) =>
+    `<div class="auth-feature">
+      <span class="stat-icon mb-3">${icon(iconName, "h-4 w-4")}</span>
+      <p class="text-sm font-semibold text-slate-800">${title}</p>
+      <p class="mt-1 text-[11px] leading-relaxed text-slate-500">${text}</p>
+    </div>`;
+
+  return `<div class="auth-bg flex min-h-screen items-center justify-center px-4 py-8 sm:py-12">
+    <div class="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_.95fr] lg:px-6">
+      <section class="hidden lg:block">
+        <span class="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white/60 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-700 backdrop-blur">
+          <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span> Control plane
+        </span>
+        <h1 class="mt-6 max-w-xl text-5xl font-semibold leading-[1.05] tracking-tight text-slate-900">
+          Resolution infrastructure, <span class="bg-gradient-to-r from-emerald-600 to-cyan-600 bg-clip-text text-transparent">refined.</span>
+        </h1>
+        <p class="mt-5 max-w-md text-sm leading-relaxed text-slate-500">
+          A private, mobile-first console for per-user library resolution. Register packages,
+          issue isolated keys, and revoke access instantly.
+        </p>
+        <div class="mt-8 grid max-w-lg gap-3 sm:grid-cols-3">
+          ${feature("shield", "Isolated", "One key per account, scoped to its own packages.")}
+          ${feature("key", "Revocable", "Rotate or revoke access without redeploying.")}
+          ${feature("clock", "Audited", "Every sensitive action leaves a trace.")}
         </div>
+        <p class="mt-10 text-[11px] font-medium uppercase tracking-[0.24em] text-slate-400">Private access · no public indexing</p>
+      </section>
+
+      <div class="w-full max-w-md justify-self-center lg:justify-self-end">
+        <div class="mb-6 flex items-center justify-center gap-3 lg:hidden">
+          <span class="brand-mark h-11 w-11">${icon("shield", "h-6 w-6")}</span>
+          <div>
+            <p class="text-lg font-bold tracking-[0.2em] text-slate-900">ARC LIB</p>
+            <p class="text-[10px] font-semibold uppercase tracking-[0.32em] text-emerald-600">Manager</p>
+          </div>
+        </div>
+        <div class="card p-6 sm:p-8">${content}</div>
+        <p class="mt-6 flex items-center justify-center gap-2 text-center text-[11px] text-slate-400">
+          ${icon("lock", "h-3.5 w-3.5")} Encrypted session · CSRF protected
+        </p>
       </div>
-      <div class="card p-6 sm:p-8">${content}</div>
-      <p class="mt-6 text-center text-xs text-slate-500">Private access · Isolated resolution keys</p>
     </div>
   </div>`;
 }
@@ -340,8 +378,11 @@ function authLayout(content) {
 function renderLogin() {
   $("#root").innerHTML = authLayout(`
     <div class="mb-6">
-      <h2 class="text-xl font-semibold text-white">Welcome back</h2>
-      <p class="mt-1 text-sm text-slate-400">Sign in to manage your apps and unique keys.</p>
+      <div class="mb-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+        ${icon("user", "h-3.5 w-3.5")} User & professor access
+      </div>
+      <h2 class="text-2xl font-semibold tracking-tight text-slate-900">Welcome back</h2>
+      <p class="mt-1.5 text-sm text-slate-500">Sign in to your resolution console.</p>
     </div>
     <form id="login-form" class="space-y-4" novalidate>
       <label class="block">
@@ -352,17 +393,20 @@ function renderLogin() {
         <span class="label">Password</span>
         <input class="input" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required maxlength="128" />
       </label>
-      <button class="btn-primary w-full" type="submit">Sign in</button>
+      <button class="btn-primary w-full" type="submit">${icon("lock", "h-4 w-4")} Sign in securely</button>
     </form>
-    <p class="mt-6 text-center text-sm text-slate-400">New here? <a class="link" href="/register" data-link>Create an account</a></p>
+    <p class="mt-6 text-center text-sm text-slate-500">New here? <a class="link" href="/register" data-link>Create an account</a></p>
   `);
 }
 
 async function renderRegister() {
   $("#root").innerHTML = authLayout(`
     <div class="mb-6">
-      <h2 class="text-xl font-semibold text-white">Create your account</h2>
-      <p class="mt-1 text-sm text-slate-400">Registration requires a valid referral code.</p>
+      <div class="mb-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+        ${icon("ticket", "h-3.5 w-3.5")} Invite only
+      </div>
+      <h2 class="text-2xl font-semibold tracking-tight text-slate-900">Create your account</h2>
+      <p class="mt-1.5 text-sm text-slate-500">Registration requires a valid referral code.</p>
     </div>
     <form id="register-form" class="space-y-4" novalidate>
       <label class="block">
@@ -382,7 +426,7 @@ async function renderRegister() {
       </label>
       <button class="btn-primary w-full" type="submit">Create account</button>
     </form>
-    <p class="mt-6 text-center text-sm text-slate-400">Already registered? <a class="link" href="/login" data-link>Sign in</a></p>
+    <p class="mt-6 text-center text-sm text-slate-500">Already registered? <a class="link" href="/login" data-link>Sign in</a></p>
   `);
 
   try {
@@ -401,8 +445,8 @@ async function renderRegister() {
 
 function renderNotFound() {
   const body = `<div class="card mx-auto max-w-lg p-10 text-center">
-    <p class="text-5xl font-bold text-white">404</p>
-    <p class="mt-2 text-sm text-slate-400">This page does not exist.</p>
+    <p class="text-5xl font-bold text-slate-900">404</p>
+    <p class="mt-2 text-sm text-slate-500">This page does not exist.</p>
     <a class="btn-primary mt-6 inline-flex" href="${state.user ? "/dashboard" : "/login"}" data-link>Go to ${state.user ? "dashboard" : "sign in"}</a>
   </div>`;
   if (state.user) layout(null, "Page not found", "Unknown route", body);
@@ -419,14 +463,12 @@ async function renderRoute() {
   }
 
   if (path === "/login") {
-    setSidebar(false);
     if (state.user) return navigate("/dashboard", { replace: true });
     renderLogin();
     return;
   }
 
   if (path === "/register") {
-    setSidebar(false);
     if (state.user) return navigate("/dashboard", { replace: true });
     await renderRegister();
     return;
@@ -468,6 +510,19 @@ async function renderOverview() {
     const stats = data.stats || {};
     const actions = data.recent_activity || [];
     target.innerHTML = `<div class="space-y-6">
+      <section class="hero-panel">
+        <div class="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
+            <p class="text-[10px] font-semibold uppercase tracking-[0.3em] text-emerald-100/80">Command center</p>
+            <h2 class="mt-2 truncate text-2xl font-semibold tracking-tight text-white sm:text-3xl">Welcome back, ${esc(state.user.username)}</h2>
+            <p class="mt-1 text-sm text-emerald-50/80">Your resolution infrastructure is online.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <span class="hero-chip">${icon("shield", "h-3.5 w-3.5")} ${state.user.role === "professor" ? "Professor console" : "User workspace"}</span>
+            <span class="hero-chip">${icon("key", "h-3.5 w-3.5")} ${stats.active_keys ?? 0} active keys</span>
+          </div>
+        </div>
+      </section>
       <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         ${statCard("package", "Applications", stats.apps ?? 0, "Registered packages")}
         ${statCard("key", "Active keys", stats.active_keys ?? 0, `Limit ${state.maxActiveKeys} per account`)}
@@ -476,21 +531,21 @@ async function renderOverview() {
       </div>
       <div class="grid gap-6 xl:grid-cols-3">
         <div class="card xl:col-span-2">
-          <div class="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <div class="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
             <div>
-              <h2 class="text-sm font-semibold text-white">Recent activity</h2>
+              <h2 class="text-sm font-semibold text-slate-900">Recent activity</h2>
               <p class="text-xs text-slate-500">Security-relevant events on your account</p>
             </div>
             <span class="text-slate-500">${icon("clock", "h-4 w-4")}</span>
           </div>
           ${
             actions.length
-              ? `<ul class="divide-y divide-white/5">${actions
+              ? `<ul class="divide-y divide-slate-200/70">${actions
                   .map(
                     (item) => `<li class="flex items-start gap-3 px-5 py-3">
-                      <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/5 text-slate-400">${icon(activityIcon(item.action), "h-4 w-4")}</span>
+                      <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100/80 text-slate-500">${icon(activityIcon(item.action), "h-4 w-4")}</span>
                       <div class="min-w-0 flex-1">
-                        <p class="text-sm text-slate-200">${esc(activityLabel(item.action))}</p>
+                        <p class="text-sm text-slate-700">${esc(activityLabel(item.action))}</p>
                         <p class="text-xs text-slate-500">${esc(fmt(item.created_at))}</p>
                       </div>
                     </li>`,
@@ -500,7 +555,7 @@ async function renderOverview() {
           }
         </div>
         <div class="card p-5">
-          <h2 class="text-sm font-semibold text-white">Quick actions</h2>
+          <h2 class="text-sm font-semibold text-slate-900">Quick actions</h2>
           <p class="mt-1 text-xs text-slate-500">Everything you need to get running.</p>
           <div class="mt-4 space-y-2">
             <a class="quick-link" href="/dashboard?tab=apps" data-link><span class="stat-icon">${icon("plus", "h-4 w-4")}</span><span class="flex-1">Add an application</span>${icon("arrow", "h-4 w-4")}</a>
@@ -527,6 +582,8 @@ function activityLabel(action) {
     "key.create": "Unique key generated",
     "key.revoke": "Unique key revoked",
     "password.change": "Password changed",
+    "professor.setup": "Professor console created",
+    "professor.bootstrap": "Default professor console created",
   };
   return labels[action] || String(action || "Account event").replace(/[._]/g, " ");
 }
@@ -587,17 +644,17 @@ async function loadApps() {
                 .map(
                   (app) => `<tr>
                     <td>
-                      <p class="font-medium text-slate-100">${esc(app.app_name || app.package_name)}</p>
+                      <p class="font-medium text-slate-900">${esc(app.app_name || app.package_name)}</p>
                       <p class="font-mono text-[11px] text-slate-500">${esc(app.package_name)}</p>
                     </td>
-                    <td class="font-mono text-xs text-slate-300">${esc(app.lib_name)}</td>
+                    <td class="font-mono text-xs text-slate-400">${esc(app.lib_name)}</td>
                     <td>
-                      <a class="inline-flex max-w-[230px] items-center gap-1 truncate text-xs text-sky-300 hover:text-sky-200" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">
+                      <a class="inline-flex max-w-[230px] items-center gap-1 truncate text-xs text-sky-600 hover:text-sky-700" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">
                         <span class="truncate">${esc(shortUrl(app.url))}</span>${icon("external", "h-3 w-3 shrink-0")}
                       </a>
                     </td>
                     <td>${statusBadge(app.status)}</td>
-                    <td class="whitespace-nowrap text-xs text-slate-400">${esc(fmt(app.updated_at))}</td>
+                    <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmt(app.updated_at))}</td>
                     <td>
                       <div class="flex justify-end gap-1">
                         <button class="icon-btn" data-action="app-view" data-id="${app.id}" title="View details">${icon("eye", "h-4 w-4")}</button>
@@ -625,7 +682,7 @@ function openAppModal(app = null) {
     body: `<form id="app-form" class="space-y-4">
       <input type="hidden" name="id" value="${app ? app.id : ""}" />
       <label class="block">
-        <span class="label">Display name <span class="text-slate-600">(optional)</span></span>
+        <span class="label">Display name <span class="text-slate-400">(optional)</span></span>
         <input class="input" name="app_name" maxlength="64" value="${esc(app?.app_name || "")}" placeholder="My game" />
       </label>
       <label class="block">
@@ -662,7 +719,7 @@ function openAppDetails(app) {
       </div>
       <div>
         <p class="label">Endpoint</p>
-        <a class="break-all text-sm text-sky-300 hover:text-sky-200" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">${esc(app.url)}</a>
+        <a class="break-all text-sm text-sky-600 hover:text-sky-700" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">${esc(app.url)}</a>
       </div>
     </div>`,
     footer: `<button class="btn-ghost" data-action="close-modal">Close</button>`,
@@ -670,9 +727,9 @@ function openAppDetails(app) {
 }
 
 function detailField(label, value, mono = false) {
-  return `<div class="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+  return `<div class="rounded-xl border border-slate-200/80 bg-white/70 p-3">
     <p class="text-[11px] uppercase tracking-wider text-slate-500">${esc(label)}</p>
-    <p class="mt-1 break-all text-sm ${mono ? "font-mono" : ""} text-slate-200">${esc(value)}</p>
+    <p class="mt-1 break-all text-sm ${mono ? "font-mono" : ""} text-slate-700">${esc(value)}</p>
   </div>`;
 }
 
@@ -694,9 +751,9 @@ async function loadKeys() {
     const items = data.items || [];
     target.innerHTML = `<div class="grid gap-6 xl:grid-cols-3">
       <div class="card overflow-hidden xl:col-span-2">
-        <div class="flex flex-col gap-3 border-b border-white/10 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-col gap-3 border-b border-slate-200/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 class="text-sm font-semibold text-white">Your keys</h2>
+            <h2 class="text-sm font-semibold text-slate-900">Your keys</h2>
             <p class="text-xs text-slate-500">${active} of ${max} active · only the prefix is stored for display</p>
           </div>
           <button class="btn-primary btn-sm" data-action="keys-generate" ${full ? "disabled" : ""}>${icon("plus", "h-4 w-4")} Generate key</button>
@@ -708,16 +765,16 @@ async function loadKeys() {
                 <tbody>${items
                   .map(
                     (item) => `<tr>
-                      <td class="font-mono text-xs text-slate-200">${esc(item.key_prefix)}…</td>
+                      <td class="font-mono text-xs text-slate-700">${esc(item.key_prefix)}…</td>
                       <td>${statusBadge(item.status)}</td>
-                      <td class="whitespace-nowrap text-xs text-slate-400">${esc(fmt(item.created_at))}</td>
-                      <td class="whitespace-nowrap text-xs text-slate-400">${esc(item.last_used_at ? fmt(item.last_used_at) : "Never")}</td>
+                      <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmt(item.created_at))}</td>
+                      <td class="whitespace-nowrap text-xs text-slate-500">${esc(item.last_used_at ? fmt(item.last_used_at) : "Never")}</td>
                       <td>
                         <div class="flex justify-end">
                           ${
                             item.status === "active"
-                              ? `<button class="btn-ghost btn-sm text-rose-300" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke</button>`
-                              : `<span class="text-xs text-slate-600">${esc(item.revoked_at ? fmt(item.revoked_at) : "—")}</span>`
+                              ? `<button class="btn-ghost btn-sm text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke</button>`
+                              : `<span class="text-xs text-slate-400">${esc(item.revoked_at ? fmt(item.revoked_at) : "—")}</span>`
                           }
                         </div>
                       </td>
@@ -730,16 +787,16 @@ async function loadKeys() {
       </div>
       <div class="space-y-6">
         <div class="card p-5">
-          <h2 class="text-sm font-semibold text-white">Key safety</h2>
-          <ul class="mt-3 space-y-2 text-xs text-slate-400">
-            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-accent-400")} The full key is shown only once.</li>
-            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-accent-400")} Maximum ${max} active keys per account.</li>
-            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-accent-400")} Revocation takes effect immediately.</li>
-            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-accent-400")} Never embed keys in public builds.</li>
+          <h2 class="text-sm font-semibold text-slate-900">Key safety</h2>
+          <ul class="mt-3 space-y-2 text-xs text-slate-500">
+            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} The full key is shown only once.</li>
+            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Maximum ${max} active keys per account.</li>
+            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Revocation takes effect immediately.</li>
+            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Never embed keys in public builds.</li>
           </ul>
         </div>
         <div class="card p-5">
-          <h2 class="text-sm font-semibold text-white">Resolve example</h2>
+          <h2 class="text-sm font-semibold text-slate-900">Resolve example</h2>
           <pre class="code-block mt-3">POST ${esc(location.origin)}/api/v1/resolve/ARC-…
 Content-Type: application/json
 
@@ -758,7 +815,7 @@ async function generateKey() {
     openModal({
       title: "Your new key",
       body: `<div class="space-y-4">
-        <div class="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs text-amber-200">${icon("alert", "mr-1 inline h-4 w-4")} Copy this key now. It cannot be shown again.</div>
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700">${icon("alert", "mr-1 inline h-4 w-4")} Copy this key now. It cannot be shown again.</div>
         <div class="key-box" id="new-key-box">${esc(data.key.key)}</div>
         <button class="btn-primary w-full" data-action="copy-text" data-copy="${esc(data.key.key)}">${icon("copy", "h-4 w-4")} Copy key</button>
       </div>`,
@@ -773,7 +830,7 @@ async function generateKey() {
 function renderSettings() {
   layout("settings", "Settings", "Account details and password security", `<div class="grid gap-6 xl:grid-cols-3">
     <div class="card p-6 xl:col-span-2">
-      <h2 class="text-sm font-semibold text-white">Change password</h2>
+      <h2 class="text-sm font-semibold text-slate-900">Change password</h2>
       <p class="mt-1 text-xs text-slate-500">Updating your password signs out every other session.</p>
       <form id="password-form" class="mt-5 max-w-md space-y-4" novalidate>
         <label class="block">
@@ -784,7 +841,7 @@ function renderSettings() {
           <span class="label">New password</span>
           <input class="input" id="new-password" name="new_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" />
           <div class="mt-2 flex items-center gap-2">
-            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10"><div id="password-bar" class="h-full w-0 rounded-full bg-accent-400 transition-all"></div></div>
+            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200/70"><div id="password-bar" class="h-full w-0 rounded-full bg-emerald-500 transition-all"></div></div>
             <span id="password-label" class="w-16 text-right text-[11px] text-slate-500">Strength</span>
           </div>
           <span class="hint">At least 8 characters with a letter and a number.</span>
@@ -798,17 +855,17 @@ function renderSettings() {
     </div>
     <div class="space-y-6">
       <div class="card p-5">
-        <h2 class="text-sm font-semibold text-white">Account</h2>
+        <h2 class="text-sm font-semibold text-slate-900">Account</h2>
         <div class="mt-3 space-y-2 text-sm">
-          <div class="flex items-center justify-between"><span class="text-slate-500">Username</span><span class="font-medium text-slate-200">${esc(state.user.username)}</span></div>
+          <div class="flex items-center justify-between"><span class="text-slate-500">Username</span><span class="font-medium text-slate-700">${esc(state.user.username)}</span></div>
           <div class="flex items-center justify-between"><span class="text-slate-500">Role</span>${roleBadge(state.user.role)}</div>
-          <div class="flex items-center justify-between"><span class="text-slate-500">Created</span><span class="text-slate-300">${esc(fmtShort(state.user.created_at))}</span></div>
+          <div class="flex items-center justify-between"><span class="text-slate-500">Created</span><span class="text-slate-400">${esc(fmtShort(state.user.created_at))}</span></div>
         </div>
       </div>
       <div class="card p-5">
-        <h2 class="text-sm font-semibold text-white">Session</h2>
+        <h2 class="text-sm font-semibold text-slate-900">Session</h2>
         <p class="mt-1 text-xs text-slate-500">Sign out of this browser. Other sessions remain active.</p>
-        <button class="btn-ghost mt-4 w-full text-rose-300" data-action="logout">${icon("logout", "h-4 w-4")} Sign out</button>
+        <button class="btn-ghost mt-4 w-full text-rose-600" data-action="logout">${icon("logout", "h-4 w-4")} Sign out</button>
       </div>
     </div>
   </div>`);
@@ -831,7 +888,7 @@ function updatePasswordMeter(value) {
   if (/\d/.test(value)) score += 1;
   if (/[^A-Za-z0-9]/.test(value)) score += 1;
   const levels = ["Too short", "Weak", "Fair", "Good", "Strong", "Excellent"];
-  const tones = ["bg-rose-500", "bg-rose-500", "bg-amber-400", "bg-amber-400", "bg-accent-400", "bg-accent-400"];
+  const tones = ["bg-rose-500", "bg-rose-500", "bg-amber-500", "bg-amber-500", "bg-emerald-500", "bg-emerald-500"];
   const width = value ? Math.min(100, Math.max(8, score * 20)) : 0;
   bar.style.width = `${width}%`;
   bar.className = `h-full rounded-full transition-all ${tones[Math.min(score, tones.length - 1)]}`;
@@ -887,14 +944,14 @@ async function loadUsers() {
                 .map(
                   (user) => `<tr>
                     <td>
-                      <p class="font-medium text-slate-100">${esc(user.username)}</p>
+                      <p class="font-medium text-slate-900">${esc(user.username)}</p>
                       <p class="text-[11px] text-slate-500">${esc(user.role)}</p>
                     </td>
                     <td>${statusBadge(user.status)}</td>
-                    <td class="text-slate-300">${user.app_count}</td>
-                    <td><span class="text-accent-300">${user.active_keys}</span><span class="text-slate-600"> / </span><span class="text-slate-400">${user.revoked_keys}</span></td>
-                    <td class="font-mono text-[11px] text-slate-400">${esc(user.referral_code || "—")}</td>
-                    <td class="whitespace-nowrap text-xs text-slate-400">${esc(fmtShort(user.created_at))}</td>
+                    <td class="text-slate-400">${user.app_count}</td>
+                    <td><span class="text-emerald-700">${user.active_keys}</span><span class="text-slate-400"> / </span><span class="text-slate-500">${user.revoked_keys}</span></td>
+                    <td class="font-mono text-[11px] text-slate-500">${esc(user.referral_code || "—")}</td>
+                    <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmtShort(user.created_at))}</td>
                     <td>
                       <div class="flex justify-end gap-1">
                         <button class="icon-btn" data-action="user-detail" data-id="${user.id}" title="View account">${icon("eye", "h-4 w-4")}</button>
@@ -957,10 +1014,10 @@ async function openUserDetails(id) {
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Applications</h3>
         ${
           apps.length
-            ? `<div class="divide-y divide-white/5 rounded-xl border border-white/10">${apps
+            ? `<div class="divide-y divide-slate-200/70 rounded-xl border border-slate-200/80">${apps
                 .map(
                   (app) => `<div class="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span class="flex-1 text-sm text-slate-200">${esc(app.app_name || app.package_name)}</span>
+                    <span class="flex-1 text-sm text-slate-700">${esc(app.app_name || app.package_name)}</span>
                     <span class="font-mono text-[11px] text-slate-500">${esc(app.package_name)}</span>
                     ${statusBadge(app.status)}
                   </div>`,
@@ -973,10 +1030,10 @@ async function openUserDetails(id) {
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Keys</h3>
         ${
           keys.length
-            ? `<div class="divide-y divide-white/5 rounded-xl border border-white/10">${keys
+            ? `<div class="divide-y divide-slate-200/70 rounded-xl border border-slate-200/80">${keys
                 .map(
                   (item) => `<div class="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span class="flex-1 font-mono text-xs text-slate-300">${esc(item.key_prefix)}…</span>
+                    <span class="flex-1 font-mono text-xs text-slate-400">${esc(item.key_prefix)}…</span>
                     <span class="text-[11px] text-slate-500">${esc(item.last_used_at ? `Used ${fmt(item.last_used_at)}` : "Never used")}</span>
                     ${statusBadge(item.status)}
                   </div>`,
@@ -989,10 +1046,10 @@ async function openUserDetails(id) {
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Recent activity</h3>
         ${
           events.length
-            ? `<div class="divide-y divide-white/5 rounded-xl border border-white/10">${events
+            ? `<div class="divide-y divide-slate-200/70 rounded-xl border border-slate-200/80">${events
                 .map(
                   (event) => `<div class="flex items-center gap-3 px-3 py-2">
-                    <span class="flex-1 text-xs text-slate-300">${esc(activityLabel(event.action))}</span>
+                    <span class="flex-1 text-xs text-slate-400">${esc(activityLabel(event.action))}</span>
                     <span class="text-[11px] text-slate-500">${esc(fmt(event.created_at))}</span>
                   </div>`,
                 )
@@ -1011,9 +1068,9 @@ function renderReferrals() {
   layout("p-referrals", "Referral codes", "Control who can register and how many accounts they create", `
     <div class="grid gap-6 xl:grid-cols-3">
       <div class="card overflow-hidden xl:col-span-2">
-        <div class="flex flex-col gap-3 border-b border-white/10 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-col gap-3 border-b border-slate-200/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 class="text-sm font-semibold text-white">All referral codes</h2>
+            <h2 class="text-sm font-semibold text-slate-900">All referral codes</h2>
             <p class="text-xs text-slate-500">Usage is counted when an account is created</p>
           </div>
           <button class="btn-ghost btn-sm hidden" id="clear-default-btn" data-action="referral-clear-default">Clear default</button>
@@ -1021,11 +1078,11 @@ function renderReferrals() {
         <div id="referrals-area"></div>
       </div>
       <div class="card h-fit p-5">
-        <h2 class="text-sm font-semibold text-white">Create referral</h2>
+        <h2 class="text-sm font-semibold text-slate-900">Create referral</h2>
         <p class="mt-1 text-xs text-slate-500">The code is generated automatically.</p>
         <form id="referral-form" class="mt-4 space-y-4" novalidate>
           <label class="block">
-            <span class="label">Description <span class="text-slate-600">(optional)</span></span>
+            <span class="label">Description <span class="text-slate-400">(optional)</span></span>
             <input class="input" name="description" maxlength="200" placeholder="Batch 2026" />
           </label>
           <label class="block">
@@ -1034,7 +1091,7 @@ function renderReferrals() {
             <span class="hint">Maximum accounts that can register with this code.</span>
           </label>
           <label class="block">
-            <span class="label">Expiry <span class="text-slate-600">(optional)</span></span>
+            <span class="label">Expiry <span class="text-slate-400">(optional)</span></span>
             <input class="input" name="expires_at" type="datetime-local" />
           </label>
           <button class="btn-primary w-full" type="submit">${icon("plus", "h-4 w-4")} Create referral</button>
@@ -1064,28 +1121,28 @@ async function loadReferrals() {
       ? `${items
           .map((item) => {
             const pct = Math.min(100, Math.round((item.registrations_used / Math.max(1, item.account_limit)) * 100));
-            return `<div class="border-b border-white/5 p-4 last:border-0">
+            return `<div class="border-b border-slate-200/60 p-4 last:border-0">
               <div class="flex flex-wrap items-start justify-between gap-3">
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
-                    <button class="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-sm font-semibold tracking-wide text-accent-300 hover:border-accent-400/30" data-action="copy-text" data-copy="${esc(item.code)}" title="Copy code">
+                    <button class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-100/80 px-2 py-1 font-mono text-sm font-semibold tracking-wide text-emerald-700 hover:border-emerald-300" data-action="copy-text" data-copy="${esc(item.code)}" title="Copy code">
                       ${esc(item.code)}${icon("copy", "h-3.5 w-3.5")}
                     </button>
                     ${statusBadge(item.status)}
                     ${item.is_default ? `<span class="badge badge-sky">default</span>` : ""}
                     ${item.is_expired ? `<span class="badge badge-amber">expired</span>` : ""}
                   </div>
-                  <p class="mt-1.5 text-xs text-slate-400">${esc(item.description || "No description")}</p>
+                  <p class="mt-1.5 text-xs text-slate-500">${esc(item.description || "No description")}</p>
                 </div>
                 <div class="text-right">
-                  <p class="text-sm font-semibold text-slate-200">${item.registrations_used} / ${item.account_limit}</p>
+                  <p class="text-sm font-semibold text-slate-700">${item.registrations_used} / ${item.account_limit}</p>
                   <p class="text-[11px] text-slate-500">${item.remaining} remaining</p>
                 </div>
               </div>
               <div class="mt-3 flex flex-wrap items-center gap-3">
-                <div class="h-1.5 w-32 overflow-hidden rounded-full bg-white/10"><div class="h-full rounded-full ${pct >= 100 ? "bg-rose-400" : "bg-accent-400"}" style="width:${Math.max(3, pct)}%"></div></div>
+                <div class="h-1.5 w-32 overflow-hidden rounded-full bg-slate-200/70"><div class="h-full rounded-full ${pct >= 100 ? "bg-rose-500" : "bg-emerald-500"}" style="width:${Math.max(3, pct)}%"></div></div>
                 <span class="text-[11px] text-slate-500">${item.expires_at ? `Expires ${fmtShort(item.expires_at)}` : "No expiry"}</span>
-                <span class="text-[11px] text-slate-600">Created ${fmtShort(item.created_at)}</span>
+                <span class="text-[11px] text-slate-400">Created ${fmtShort(item.created_at)}</span>
               </div>
               <div class="mt-3 flex flex-wrap gap-1.5">
                 ${
@@ -1104,7 +1161,7 @@ async function loadReferrals() {
                 <button class="btn-ghost btn-sm" data-action="referral-users" data-id="${item.id}" data-code="${esc(item.code)}">Accounts</button>
                 ${
                   item.status !== "revoked"
-                    ? `<button class="btn-ghost btn-sm text-rose-300" data-action="referral-revoke" data-id="${item.id}" data-code="${esc(item.code)}">Revoke</button>`
+                    ? `<button class="btn-ghost btn-sm text-rose-600" data-action="referral-revoke" data-id="${item.id}" data-code="${esc(item.code)}">Revoke</button>`
                     : ""
                 }
               </div>
@@ -1155,11 +1212,11 @@ async function openReferralUsers(id, code) {
     if (!body) return;
     const items = data.items || [];
     body.innerHTML = items.length
-      ? `<div class="overflow-x-auto rounded-xl border border-white/10"><table class="data-table">
+      ? `<div class="overflow-x-auto rounded-xl border border-slate-200/80"><table class="data-table">
           <thead><tr><th>Username</th><th>Status</th><th>Joined</th></tr></thead>
           <tbody>${items
             .map(
-              (user) => `<tr><td class="text-slate-200">${esc(user.username)}</td><td>${statusBadge(user.status)}</td><td class="text-xs text-slate-400">${esc(fmt(user.created_at))}</td></tr>`,
+              (user) => `<tr><td class="text-slate-700">${esc(user.username)}</td><td>${statusBadge(user.status)}</td><td class="text-xs text-slate-500">${esc(fmt(user.created_at))}</td></tr>`,
             )
             .join("")}</tbody>
         </table></div>`
@@ -1192,7 +1249,7 @@ function openModal({ title, body, footer = "", wide = false }) {
   root.innerHTML = `<div class="modal-backdrop" data-action="close-modal"></div>
     <div class="modal-panel ${wide ? "max-w-4xl" : "max-w-lg"}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
       <div class="mb-4 flex items-start justify-between gap-4">
-        <h2 class="text-lg font-semibold text-white">${esc(title)}</h2>
+        <h2 class="text-lg font-semibold text-slate-900">${esc(title)}</h2>
         <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon("x", "h-4 w-4")}</button>
       </div>
       <div>${body}</div>
@@ -1218,7 +1275,7 @@ function confirmModal({ title, message, confirmText = "Confirm", danger = true }
     modalResolve = resolve;
     openModal({
       title,
-      body: `<p class="text-sm leading-relaxed text-slate-300">${esc(message)}</p>`,
+      body: `<p class="text-sm leading-relaxed text-slate-400">${esc(message)}</p>`,
       footer: `<button class="btn-ghost" data-action="confirm-no">Cancel</button>
         <button class="${danger ? "btn-danger" : "btn-primary"}" data-action="confirm-yes">${esc(confirmText)}</button>`,
     });
@@ -1417,12 +1474,6 @@ document.addEventListener("click", (event) => {
   const action = el.dataset.action;
 
   switch (action) {
-    case "toggle-sidebar":
-      setSidebar(true);
-      break;
-    case "close-sidebar":
-      setSidebar(false);
-      break;
     case "close-modal":
       closeModal(false);
       break;
@@ -1637,7 +1688,6 @@ document.addEventListener("submit", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if ($("#modal-root")?.innerHTML) closeModal(false);
-  else setSidebar(false);
 });
 
 window.addEventListener("popstate", () => renderRoute());

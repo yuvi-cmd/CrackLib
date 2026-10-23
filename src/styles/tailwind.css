@@ -4,162 +4,169 @@
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: light;
+    scroll-behavior: smooth;
   }
   body {
-    @apply bg-ink-950 text-slate-200 antialiased;
+    @apply bg-[#f4f8f6] text-slate-600 antialiased;
     background-image:
-      radial-gradient(1200px 600px at 10% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
-      radial-gradient(900px 500px at 110% 10%, rgba(56, 189, 248, 0.06), transparent 55%);
+      radial-gradient(1100px 620px at 8% -12%, rgba(16, 185, 129, 0.13), transparent 62%),
+      radial-gradient(900px 540px at 108% 4%, rgba(14, 165, 233, 0.1), transparent 58%),
+      radial-gradient(760px 640px at 50% 118%, rgba(139, 92, 246, 0.07), transparent 62%);
     background-attachment: fixed;
   }
   ::selection {
-    @apply bg-accent-500/30 text-white;
+    @apply bg-emerald-200 text-emerald-950;
   }
   :focus-visible {
-    @apply outline-none ring-2 ring-accent-400/70 ring-offset-2 ring-offset-ink-950;
+    @apply outline-none ring-2 ring-emerald-500/40 ring-offset-2 ring-offset-[#f4f8f6];
   }
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-white/10 bg-ink-850/80 shadow-panel backdrop-blur;
+    @apply rounded-3xl border border-white/80 bg-white/80 shadow-panel backdrop-blur-xl;
   }
   .card-hover {
-    @apply transition hover:border-accent-400/30 hover:bg-ink-800/80;
+    @apply transition duration-200 hover:-translate-y-0.5 hover:border-emerald-200/90 hover:shadow-glow;
   }
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition
       disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply btn bg-accent-500 text-ink-950 hover:bg-accent-400 active:bg-accent-600;
+    @apply btn bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-white shadow-glow
+      hover:from-emerald-400 hover:via-teal-400 hover:to-cyan-400 active:from-emerald-600 active:to-cyan-600;
   }
   .btn-ghost {
-    @apply btn border border-white/10 bg-white/5 text-slate-200 hover:border-accent-400/30 hover:bg-white/10;
+    @apply btn border border-slate-200/80 bg-white/70 text-slate-700 shadow-sm
+      hover:border-emerald-300/70 hover:bg-emerald-50/70 hover:text-emerald-800;
   }
   .btn-danger {
-    @apply btn bg-rose-500/90 text-white hover:bg-rose-400;
+    @apply btn bg-rose-500 text-white shadow-sm hover:bg-rose-400 active:bg-rose-600;
   }
   .btn-sm {
     @apply rounded-lg px-3 py-1.5 text-xs;
   }
   .input {
-    @apply w-full rounded-xl border border-white/10 bg-ink-900/80 px-3.5 py-2.5 text-sm text-slate-100
-      placeholder:text-slate-500 focus:border-accent-400/50 focus:ring-1 focus:ring-accent-400/40;
+    @apply w-full rounded-xl border border-slate-200/90 bg-white/90 px-3.5 py-2.5 text-sm text-slate-900
+      shadow-sm placeholder:text-slate-400 focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/30;
   }
   .label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400;
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500;
   }
   .hint {
-    @apply mt-1 text-xs text-slate-500;
+    @apply mt-1 text-xs text-slate-400;
+  }
+  .link {
+    @apply font-semibold text-emerald-600 underline-offset-4 hover:text-emerald-700 hover:underline;
   }
   .badge {
     @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide;
   }
   .badge-green {
-    @apply badge border-emerald-400/30 bg-emerald-400/10 text-emerald-300;
+    @apply badge border-emerald-200 bg-emerald-50 text-emerald-700;
   }
   .badge-red {
-    @apply badge border-rose-400/30 bg-rose-400/10 text-rose-300;
+    @apply badge border-rose-200 bg-rose-50 text-rose-700;
   }
   .badge-amber {
-    @apply badge border-amber-400/30 bg-amber-400/10 text-amber-300;
+    @apply badge border-amber-200 bg-amber-50 text-amber-700;
   }
   .badge-slate {
-    @apply badge border-white/15 bg-white/5 text-slate-300;
+    @apply badge border-slate-200 bg-slate-50 text-slate-600;
   }
   .badge-sky {
-    @apply badge border-sky-400/30 bg-sky-400/10 text-sky-300;
+    @apply badge border-sky-200 bg-sky-50 text-sky-700;
   }
   .stat-value {
-    @apply mt-2 text-3xl font-bold tracking-tight text-white;
+    @apply mt-2 text-3xl font-bold tracking-tight text-slate-900;
   }
   .stat-label {
-    @apply text-xs font-semibold uppercase tracking-wider text-slate-400;
+    @apply text-xs font-semibold uppercase tracking-wider text-slate-500;
   }
   .table-wrap {
-    @apply overflow-x-auto rounded-xl border border-white/10;
+    @apply overflow-x-auto rounded-xl border border-slate-200/80;
   }
   .table {
-    @apply min-w-full divide-y divide-white/10 text-left text-sm;
+    @apply min-w-full divide-y divide-slate-200/80 text-left text-sm;
   }
   .table thead {
-    @apply bg-white/[0.03] text-xs uppercase tracking-wider text-slate-400;
+    @apply bg-slate-50/80 text-xs uppercase tracking-wider text-slate-500;
   }
   .table th {
     @apply px-4 py-3 font-semibold;
   }
   .table td {
-    @apply px-4 py-3 align-middle text-slate-300;
+    @apply px-4 py-3 align-middle text-slate-600;
   }
   .table tbody tr {
-    @apply transition hover:bg-white/[0.025];
+    @apply transition hover:bg-emerald-50/40;
   }
   .sidebar-link {
-    @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400
-      transition hover:bg-white/5 hover:text-white;
+    @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500
+      transition hover:bg-slate-100/80 hover:text-slate-900;
   }
   .sidebar-link.active {
-    @apply bg-accent-500/10 text-accent-300 ring-1 ring-inset ring-accent-400/20;
+    @apply bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80;
   }
   .toast {
     @apply pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-panel
       transition-all duration-200;
   }
   .toast-ok {
-    @apply toast border-emerald-400/30 bg-emerald-950/90 text-emerald-100;
+    @apply toast border-emerald-200 bg-white/95 text-emerald-800;
   }
   .toast-err {
-    @apply toast border-rose-400/30 bg-rose-950/90 text-rose-100;
+    @apply toast border-rose-200 bg-white/95 text-rose-800;
   }
   .toast-info {
-    @apply toast border-sky-400/30 bg-sky-950/90 text-sky-100;
+    @apply toast border-sky-200 bg-white/95 text-sky-800;
   }
   .skeleton {
-    @apply animate-pulse rounded-lg bg-white/10;
+    @apply animate-pulse rounded-lg bg-slate-200/70;
   }
   .kbd {
-    @apply rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-slate-300;
+    @apply rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-600;
   }
   .modal-backdrop {
-    @apply fixed inset-0 z-40 bg-black/70 backdrop-blur-sm;
+    @apply fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-md;
   }
   .modal-panel {
     @apply fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2
-      overflow-y-auto rounded-2xl border border-white/10 bg-ink-850 p-6 shadow-panel;
+      overflow-y-auto rounded-3xl border border-white/80 bg-white/95 p-6 shadow-panel backdrop-blur-xl;
   }
   .nav-label {
-    @apply px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-600;
+    @apply px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-400;
   }
   .brand-mark {
-    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-500/10 text-accent-300
-      ring-1 ring-inset ring-accent-400/25;
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500
+      via-teal-500 to-cyan-500 text-white shadow-glow;
   }
   .avatar {
-    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-500/30
-      to-sky-500/20 text-xs font-bold text-accent-200 ring-1 ring-inset ring-white/10;
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100
+      to-cyan-100 text-xs font-bold text-emerald-800 ring-1 ring-inset ring-white/80;
   }
   .stat-icon {
-    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-500/10 text-accent-300
-      ring-1 ring-inset ring-accent-400/20;
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600
+      ring-1 ring-inset ring-emerald-100;
   }
   .icon-btn {
-    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-slate-400
-      transition hover:border-white/10 hover:bg-white/5 hover:text-white;
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-slate-500
+      transition hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900;
   }
   .icon-btn-danger {
-    @apply text-rose-300 hover:border-rose-400/20 hover:bg-rose-500/10 hover:text-rose-200;
+    @apply text-rose-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700;
   }
   .quick-link {
-    @apply flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2.5 text-sm
-      text-slate-300 transition hover:border-accent-400/20 hover:bg-white/5 hover:text-white;
+    @apply flex items-center gap-3 rounded-xl border border-slate-200/70 bg-white/60 px-3 py-2.5 text-sm
+      text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50/60 hover:text-emerald-800;
   }
   .data-table {
     @apply min-w-full text-left text-sm;
   }
   .data-table thead {
-    @apply bg-white/[0.03] text-[11px] uppercase tracking-wider text-slate-500;
+    @apply bg-slate-50/80 text-[11px] uppercase tracking-wider text-slate-500;
   }
   .data-table th {
     @apply whitespace-nowrap px-4 py-3 font-semibold;
@@ -168,28 +175,84 @@
     @apply px-4 py-3 align-middle;
   }
   .data-table tbody tr {
-    @apply border-t border-white/5 transition hover:bg-white/[0.025];
+    @apply border-t border-slate-100 transition hover:bg-emerald-50/40;
   }
   .table-empty {
     @apply px-6 py-12 text-center;
   }
   .code-block {
-    @apply overflow-x-auto rounded-xl border border-white/10 bg-ink-950/80 p-3 font-mono text-[11px]
-      leading-relaxed text-slate-300;
+    @apply overflow-x-auto rounded-xl border border-slate-800 bg-[#0b1220] p-3 font-mono text-[11px]
+      leading-relaxed text-emerald-200 shadow-inner;
   }
   .key-box {
-    @apply break-all rounded-xl border border-accent-400/30 bg-accent-500/10 p-4 font-mono text-sm text-accent-200;
+    @apply break-all rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-mono text-sm text-emerald-800;
+  }
+  .hero-panel {
+    @apply relative overflow-hidden rounded-3xl p-6 text-white shadow-panel sm:p-8;
+    background:
+      radial-gradient(620px 260px at 92% 0%, rgba(34, 211, 238, 0.34), transparent 60%),
+      linear-gradient(120deg, #064e3b 0%, #0f766e 48%, #0e7490 100%);
+  }
+  .hero-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+    background-size: 42px 42px;
+    mask-image: radial-gradient(circle at 80% 20%, black, transparent 72%);
+  }
+  .hero-panel::after {
+    content: "";
+    position: absolute;
+    right: -80px;
+    top: -90px;
+    height: 260px;
+    width: 260px;
+    border-radius: 9999px;
+    background: rgba(167, 243, 208, 0.22);
+    filter: blur(18px);
+  }
+  .hero-chip {
+    @apply inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs
+      font-medium text-emerald-50 backdrop-blur;
   }
   .auth-bg {
     @apply relative overflow-hidden;
+    background:
+      radial-gradient(900px 520px at 4% 0%, rgba(16, 185, 129, 0.16), transparent 60%),
+      radial-gradient(800px 520px at 100% 8%, rgba(14, 165, 233, 0.14), transparent 56%),
+      radial-gradient(700px 620px at 50% 110%, rgba(139, 92, 246, 0.1), transparent 62%),
+      #f4f8f6;
   }
   .auth-bg::before {
     content: "";
     position: absolute;
     inset: 0;
-    background:
-      radial-gradient(600px 320px at 18% 8%, rgba(16, 185, 129, 0.12), transparent 62%),
-      radial-gradient(520px 340px at 88% 82%, rgba(14, 165, 233, 0.1), transparent 60%);
+    background-image:
+      linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(circle at 50% 40%, black, transparent 78%);
+  }
+  .auth-feature {
+    @apply rounded-2xl border border-white/70 bg-white/55 p-3 backdrop-blur-md;
+  }
+  .mobile-nav {
+    @apply fixed inset-x-3 z-40 flex items-center justify-around gap-1 rounded-2xl border border-white/80
+      bg-white/85 p-1.5 shadow-panel backdrop-blur-xl lg:hidden;
+    bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  }
+  .mobile-nav-link {
+    @apply flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold
+      text-slate-400 transition;
+  }
+  .mobile-nav-link.active {
+    @apply bg-emerald-50 text-emerald-700;
+  }
+  .mobile-nav-link svg {
+    @apply h-[19px] w-[19px];
   }
   .toast-out {
     @apply translate-y-2 opacity-0;

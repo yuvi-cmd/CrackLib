@@ -68,7 +68,7 @@ Status legend: `[ ]` pending, `[~]` in progress, `[x]` done and verified.
 
 ## Phase 9 — UI polish
 
-- [x] Dark responsive dashboard, sidebar/mobile nav
+- [x] Premium light responsive dashboard, sidebar + mobile bottom nav
 - [x] Cards, tables, search, pagination, toasts, modals, empty/loading states
 - [x] IST date rendering
 - [x] DOM smoke test (login, apps, keys, professor panels) via `linkedom`

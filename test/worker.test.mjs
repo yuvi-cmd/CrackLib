@@ -415,3 +415,30 @@ test("missing security secrets fail closed", async () => {
   expect(response, 500, "missing pepper rejected");
   assert.equal(response.data.error, "CONFIG_ERROR");
 });
+
+test("default professor bootstrap accepts admin credentials once", async () => {
+  const env = makeEnv();
+  const client = new TestClient(env);
+  const login = await client.request("/api/auth/login", {
+    method: "POST",
+    body: { username: "admin", password: "admin123" },
+  });
+  const data = expect(login, 200, "bootstrap admin login");
+  assert.equal(data.user.role, "professor");
+  assert.equal(data.user.username, "admin");
+
+  const me = await client.request("/api/auth/me");
+  const session = expect(me, 200, "bootstrap session");
+  assert.equal(session.user.role, "professor");
+});
+
+test("default professor bootstrap can be disabled", async () => {
+  const env = makeEnv();
+  env.ALLOW_DEFAULT_PROFESSOR = "false";
+  const client = new TestClient(env);
+  const login = await client.request("/api/auth/login", {
+    method: "POST",
+    body: { username: "admin", password: "admin123" },
+  });
+  expect(login, 401, "bootstrap disabled");
+});

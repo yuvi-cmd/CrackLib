@@ -5,11 +5,11 @@ export default {
     extend: {
       colors: {
         ink: {
-          950: "#05080f",
-          900: "#070c16",
-          850: "#0a1120",
-          800: "#0d1628",
-          700: "#14203a",
+          950: "#f4f8f6",
+          900: "#ffffff",
+          850: "#ffffff",
+          800: "#f1f5f9",
+          700: "#e2e8f0",
         },
         accent: {
           200: "#a7f3d0",
@@ -20,7 +20,8 @@ export default {
         },
       },
       boxShadow: {
-        panel: "0 20px 60px -30px rgba(0,0,0,0.9)",
+        panel: "0 28px 70px -40px rgba(15, 23, 42, 0.32), 0 10px 30px -24px rgba(15, 23, 42, 0.18)",
+        glow: "0 16px 36px -16px rgba(16, 185, 129, 0.5)",
       },
       fontFamily: {
         sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],

@@ -58,6 +58,9 @@ test("user dashboard, apps, keys and settings render", async () => {
   await waitFor(() => document.body.textContent.includes("Recent activity"));
   assert.match(document.body.textContent, /Welcome back, neo/);
   assert.match(document.body.textContent, /Demo Game|1/);
+  assert.ok(document.querySelector(".mobile-nav"));
+  assert.match(document.querySelector(".mobile-nav").textContent, /Home/);
+  assert.match(document.body.textContent, /Command center/);
 
   click(window, document, 'a[href="/dashboard?tab=apps"]');
   await waitFor(() => document.body.textContent.includes("com.example.game"));

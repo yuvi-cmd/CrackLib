@@ -27,7 +27,10 @@ never treated as a security boundary.
 - Referral code must exist, be `active`, not expired, and have remaining slots.
 - Referral usage is reserved atomically; a failed registration releases the slot.
 - A private user panel is created automatically (the user row itself).
-- The professor account is created only through a setup token endpoint/script.
+- The professor account is created by the first `admin` / `admin123` login on
+  an empty database (unless `ALLOW_DEFAULT_PROFESSOR=false`), or through the
+  setup-token endpoint/script. The bootstrap password must be changed
+  immediately and the bootstrap flag disabled afterward.
 
 ## Apps
 

@@ -144,8 +144,13 @@ route to match your account.
    npm run setup:professor
    ```
 
-6. Sign in, create a referral, then verify registration, app creation, key
-   generation, and resolve with `curl` or the native client.
+6. Sign in with `admin` / `admin123` on a fresh database. If no professor
+   exists, the first login creates the professor account automatically (unless
+   `ALLOW_DEFAULT_PROFESSOR=false`). Change the password immediately, then set
+   `ALLOW_DEFAULT_PROFESSOR=false` and redeploy. Alternatively, provision a
+   professor with `npm run setup:professor`.
+7. Create a referral, then verify registration, app creation, key generation,
+   and resolve with `curl` or the native client.
 
 ### Environment and secrets
 
@@ -161,12 +166,17 @@ route to match your account.
 | `COOKIE_SECURE` | var | `auto`, `true`, or `false`; use `auto`/`true` in production |
 | `ALLOW_HTTP_URLS` | var | Allow `http://` app URLs (default `false`) |
 | `ALLOW_PRIVATE_URLS` | var | Allow private/local URL hosts (default `false`) |
+| `ALLOW_DEFAULT_PROFESSOR` | var | Allow first-login `admin` / `admin123` bootstrap (default `true`) |
 
 `APP_ORIGIN` empty means "derive from the request URL". Set it explicitly in
 production. A mismatch causes `403 FORBIDDEN` for browser mutations.
 
 The API fails closed with `CONFIG_ERROR` if `KEY_PEPPER`, `PASSWORD_PEPPER`, or
 `IP_PEPPER` is missing; it never falls back to an empty production pepper.
+
+**Bootstrap warning:** `admin` / `admin123` exists only to get the first
+professor session on an empty database. Change it from Settings immediately,
+then disable `ALLOW_DEFAULT_PROFESSOR` in `wrangler.toml` and redeploy.
 
 ## Native client API
 

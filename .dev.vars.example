@@ -6,3 +6,4 @@ PASSWORD_PEPPER=dev-password-pepper-change-me
 IP_PEPPER=dev-ip-pepper-change-me
 APP_ORIGIN=http://localhost:8787
 COOKIE_SECURE=auto
+ALLOW_DEFAULT_PROFESSOR=true
