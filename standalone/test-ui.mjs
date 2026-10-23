@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { parseHTML } from "linkedom";
+
+const root = dirname(fileURLToPath(import.meta.url));
+const html = readFileSync(join(root, "src/index.html"), "utf8");
+const client = readFileSync(join(root, "src/app.js"), "utf8");
+
+const ORIGIN = "https://cracklib.test";
+const CONFIG = {
+  success: true,
+  brand: "CrackLib",
+  max_active_keys: 2,
+  default_referral_code: "ARC-2026",
+  default_referral_valid: true,
+  default_admin_warning: false,
+};
+
+function wait(ms = 40) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function bootUi({ hash = "#/dashboard", routes = {} } = {}) {
+  const { window, document } = parseHTML(html);
+  const location = { hash, origin: ORIGIN, protocol: "https:", pathname: "/", search: "" };
+  const calls = [];
+
+  const fetch = async (input, init = {}) => {
+    const method = String(init.method || "GET").toUpperCase();
+    const path = String(input);
+    const clean = path.split("?")[0];
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    const handler = routes[`${method} ${path}`] ?? routes[`${method} ${clean}`] ?? routes[path];
+    if (!handler) throw new Error(`Unexpected API call: ${method} ${path}`);
+    calls.push({ method, path, body });
+    const result = typeof handler === "function" ? await handler({ method, path, body }) : handler;
+    const status = result && typeof result === "object" && "status" in result && "data" in result
+      ? result.status
+      : 200;
+    const data = result && typeof result === "object" && "status" in result && "data" in result
+      ? result.data
+      : result;
+    return new Response(JSON.stringify(data), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  const sandbox = {
+    window,
+    document,
+    location,
+    fetch,
+    Headers,
+    Request,
+    Response,
+    URL,
+    setTimeout,
+    clearTimeout,
+    console,
+    navigator: { clipboard: { writeText: async () => {} } },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(client, sandbox);
+  return { window, document, location, calls };
+}
+
+function byText(document, selector, text) {
+  return Array.from(document.querySelectorAll(selector)).find((el) => el.textContent.includes(text));
+}
+
+function test(name, fn) {
+  return Promise.resolve()
+    .then(fn)
+    .then(() => console.log(`PASS ${name}`))
+    .catch((err) => {
+      console.error(`FAIL ${name}`);
+      console.error(err);
+      process.exitCode = 1;
+    });
+}
+
+await test("auth page renders login and register", async () => {
+  const { document } = bootUi({
+    routes: {
+      "GET /api/public/config": CONFIG,
+      "GET /api/auth/me": { status: 401, data: { success: false, error: "AUTH_REQUIRED", message: "Please sign in." } },
+    },
+  });
+  await wait(80);
+  assert.ok(document.querySelector(".auth-shell"), "auth shell missing");
+  assert.match(document.body.textContent, /Welcome back/);
+  const register = document.querySelector('[data-auth-tab="register"]');
+  assert.ok(register, "register tab missing");
+  register.click();
+  await wait(20);
+  assert.match(document.body.textContent, /Create your account/);
+  assert.equal(document.querySelector("#auth-referral").value, "ARC-2026");
+});
+
+await test("dashboard shell renders stats and admin banner logic", async () => {
+  const { document } = bootUi({
+    routes: {
+      "GET /api/public/config": CONFIG,
+      "GET /api/auth/me": {
+        user: { id: 1, username: "tester", role: "professor", status: "active", created_at: "2026-01-01T00:00:00.000Z" },
+        csrf_token: "csrf-test",
+        max_active_keys: 2,
+      },
+      "GET /api/me/overview": {
+        success: true,
+        user: { id: 1, username: "tester", role: "professor", status: "active", created_at: "2026-01-01T00:00:00.000Z" },
+        stats: { apps: 2, active_keys: 1, max_active_keys: 2, member_since: "2026-01-01T00:00:00.000Z" },
+        recent_apps: [{ id: 10, app_name: "Demo", package_name: "com.demo.app", status: "active", created_at: "2026-01-02T00:00:00.000Z" }],
+        activity: [{ action: "app.create", target_type: "app", target_id: "10", created_at: "2026-01-02T00:00:00.000Z" }],
+      },
+    },
+  });
+  await wait(100);
+  assert.ok(document.querySelector(".sidebar"), "sidebar missing");
+  assert.ok(document.querySelector(".stats-grid"), "stats missing");
+  assert.match(document.body.textContent, /Hey, tester/);
+  assert.match(document.body.textContent, /Demo/);
+  assert.equal(document.querySelectorAll(".nav-item[data-nav]").length >= 5, true);
+});
+
+await test("apps view, add modal and optimistic card", async () => {
+  let apps = [{
+    id: 10,
+    app_name: "Demo",
+    package_name: "com.demo.app",
+    lib_name: "libdemo.so",
+    url: "https://example.com/libdemo.so",
+    status: "active",
+    created_at: "2026-01-02T00:00:00.000Z",
+  }];
+  const created = {
+    id: 11,
+    app_name: "New Game",
+    package_name: "com.example.newgame",
+    lib_name: "libnew.so",
+    url: "http://192.168.1.9/libnew.so",
+    status: "active",
+    created_at: "2026-01-03T00:00:00.000Z",
+  };
+  const { document, window, location } = bootUi({
+    routes: {
+      "GET /api/public/config": CONFIG,
+      "GET /api/auth/me": {
+        user: { id: 1, username: "tester", role: "user", status: "active", created_at: "2026-01-01T00:00:00.000Z" },
+        csrf_token: "csrf-test",
+        max_active_keys: 2,
+      },
+      "GET /api/me/overview": {
+        stats: { apps: 1, active_keys: 0, max_active_keys: 2, member_since: "2026-01-01T00:00:00.000Z" },
+        recent_apps: [],
+        activity: [],
+      },
+      "GET /api/apps": () => ({ success: true, total: apps.length, items: apps }),
+      "POST /api/apps": () => {
+        apps = [created, ...apps];
+        return { status: 201, data: { success: true, app: created } };
+      },
+    },
+  });
+  await wait(100);
+  location.hash = "#/apps";
+  window.dispatchEvent(new window.Event("hashchange"));
+  await wait(80);
+  assert.ok(document.querySelector(".app-card"), "app card missing");
+  assert.match(document.body.textContent, /com\.demo\.app/);
+
+  document.querySelector("[data-new-app]").click();
+  await wait(30);
+  assert.match(document.body.textContent, /Add app/);
+  const form = document.querySelector("#app-form");
+  assert.ok(form, "app form missing");
+  form.querySelector('[name="app_name"]').value = "New Game";
+  form.querySelector('[name="package_name"]').value = "com.example.newgame";
+  form.querySelector('[name="lib_name"]').value = "libnew";
+  form.querySelector('[name="url"]').value = "http://192.168.1.9/libnew.so";
+  form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  await wait(120);
+  assert.match(document.body.textContent, /App added/);
+  assert.match(document.body.textContent, /com\.example\.newgame/);
+  assert.ok(!document.querySelector("#app-form"), "modal should close");
+});
+
+await test("keys view and generate modal", async () => {
+  const keys = [{
+    id: 1,
+    key_prefix: "ARC-abcd",
+    status: "active",
+    created_at: "2026-01-02T00:00:00.000Z",
+    can_copy: false,
+    last_used_at: null,
+  }];
+  const { document, window, location } = bootUi({
+    routes: {
+      "GET /api/public/config": CONFIG,
+      "GET /api/auth/me": {
+        user: { id: 1, username: "tester", role: "user", status: "active", created_at: "2026-01-01T00:00:00.000Z" },
+        csrf_token: "csrf-test",
+        max_active_keys: 2,
+      },
+      "GET /api/me/overview": {
+        stats: { apps: 0, active_keys: 1, max_active_keys: 2, member_since: "2026-01-01T00:00:00.000Z" },
+        recent_apps: [],
+        activity: [],
+      },
+      "GET /api/keys": { success: true, max_active_keys: 2, active_count: 1, items: keys },
+      "POST /api/keys": {
+        status: 201,
+        data: { success: true, key: { id: 2, key: "ARC-newkeyvalue1234567890", key_prefix: "ARC-newk", status: "active", created_at: "2026-01-03T00:00:00.000Z" } },
+      },
+    },
+  });
+  await wait(100);
+  location.hash = "#/keys";
+  window.dispatchEvent(new window.Event("hashchange"));
+  await wait(80);
+  assert.ok(document.querySelector(".key-card"), "key card missing");
+  assert.match(document.body.textContent, /Copy is unavailable/);
+  const copy = document.querySelector("[data-copy-key]");
+  assert.ok(copy && copy.disabled, "copy should be disabled");
+  document.querySelector("[data-new-key]").click();
+  await wait(80);
+  assert.match(document.body.textContent, /Your new key/);
+  assert.match(document.body.textContent, /ARC-newkeyvalue1234567890/);
+});
+
+await test("admin overview, users and referrals", async () => {
+  const user = { id: 2, username: "member", role: "user", status: "active", created_at: "2026-01-02T00:00:00.000Z", referral_code: "ARC-2026", app_count: 1, active_keys: 1, revoked_keys: 0 };
+  const referral = { id: 1, code: "ARC-2026", description: "Default", account_limit: 1000, registrations_used: 1, remaining: 999, expires_at: null, status: "active", is_default: true, is_expired: false, usable: true, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" };
+  const { document, window, location } = bootUi({
+    routes: {
+      "GET /api/public/config": CONFIG,
+      "GET /api/auth/me": {
+        user: { id: 1, username: "tester", role: "professor", status: "active", created_at: "2026-01-01T00:00:00.000Z" },
+        csrf_token: "csrf-test",
+        max_active_keys: 2,
+      },
+      "GET /api/me/overview": {
+        stats: { apps: 1, active_keys: 1, max_active_keys: 2, member_since: "2026-01-01T00:00:00.000Z" },
+        recent_apps: [],
+        activity: [],
+      },
+      "GET /api/professor/overview": {
+        success: true,
+        stats: { users: 2, active_users: 2, apps: 1, active_keys: 1, referrals: 1 },
+        recent_users: [{ id: 2, username: "member", role: "user", status: "active", created_at: "2026-01-02T00:00:00.000Z", app_count: 1 }],
+      },
+      "GET /api/professor/users": { success: true, total: 1, items: [user] },
+      "GET /api/professor/referrals": { success: true, total: 1, items: [referral] },
+      "GET /api/professor/users/2": { success: true, user, apps: [], keys: [] },
+    },
+  });
+  await wait(100);
+  location.hash = "#/admin";
+  window.dispatchEvent(new window.Event("hashchange"));
+  await wait(100);
+  assert.match(document.body.textContent, /Total users/);
+  assert.match(document.body.textContent, /Newest users/);
+
+  byText(document, "[data-admin-tab]", "Users").click();
+  await wait(80);
+  assert.match(document.body.textContent, /member/);
+  assert.match(document.body.textContent, /ARC-2026/);
+
+  byText(document, "[data-admin-tab]", "Referrals").click();
+  await wait(80);
+  assert.match(document.body.textContent, /Create referral/);
+  assert.match(document.body.textContent, /1000/);
+  assert.ok(byText(document, ".badge", "Default"));
+});
+
+console.log(process.exitCode ? "\nSome UI tests failed." : "\nAll UI tests passed.");

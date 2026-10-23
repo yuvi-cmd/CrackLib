@@ -10,6 +10,20 @@ This folder is the canonical website/server source and the Cloudflare deploy
 target. It contains the Worker, D1 migrations, compiled SPA assets, tests, and
 deployment configuration in one repository.
 
+## New: standalone premium panel (`standalone/`)
+
+The `standalone/` folder contains a fresh, hand-written premium website and
+backend in a **single deployable `worker.js`** — no Tailwind, no asset binding,
+no frontend framework and no build step required to deploy. It auto-creates the
+D1 schema on first request, uses the same `crack` database (users, apps, keys and
+sessions keep working) and includes a one-file UI with dashboard, apps, keys,
+profile and professor tools.
+
+- Deploy from the Cloudflare dashboard by pasting `standalone/worker.js`.
+- Or run `npx wrangler deploy -c standalone/wrangler.toml`.
+- Full guide: [`standalone/README.md`](standalone/README.md).
+- Rebuild after editing sources: `cd standalone && node build.mjs`.
+
 ## Features
 
 - User dashboard: apps CRUD, unique keys (max 2) with repeat copy and delete,
