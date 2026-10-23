@@ -1,14 +1,70 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
 
 const root = dirname(fileURLToPath(import.meta.url));
-const read = (name) => readFileSync(join(root, "src", name), "utf8");
+const read = (name) => readFileSync(join(root, name), "utf8");
+const joinFiles = (names) => names.map((name) => read(name).trim()).join("\n\n");
 
-const backend = read("backend.js");
-const html = read("index.html");
-const css = read("app.css");
-const js = read("app.js");
+const BACKEND_FILES = [
+  "src/backend/config.js",
+  "src/backend/lib/errors.js",
+  "src/backend/lib/http.js",
+  "src/backend/lib/bytes.js",
+  "src/backend/lib/crypto.js",
+  "src/backend/lib/cookies.js",
+  "src/backend/lib/validate.js",
+  "src/backend/db/schema.js",
+  "src/backend/lib/audit.js",
+  "src/backend/lib/rate-limit.js",
+  "src/backend/lib/session.js",
+  "src/backend/lib/views.js",
+  "src/backend/routes/public.js",
+  "src/backend/routes/auth.js",
+  "src/backend/routes/profile.js",
+  "src/backend/routes/apps.js",
+  "src/backend/routes/keys.js",
+  "src/backend/routes/professor.js",
+  "src/backend/routes/resolve.js",
+  "src/backend/router.js",
+  "src/backend/lib/static.js",
+  "src/backend/index.js",
+];
+
+const FRONTEND_JS_FILES = [
+  "src/frontend/js/core/dom.js",
+  "src/frontend/js/core/icons.js",
+  "src/frontend/js/core/state.js",
+  "src/frontend/js/core/format.js",
+  "src/frontend/js/components/badges.js",
+  "src/frontend/js/core/api.js",
+  "src/frontend/js/core/ui.js",
+  "src/frontend/js/pages/auth.js",
+  "src/frontend/js/components/shell.js",
+  "src/frontend/js/pages/dashboard.js",
+  "src/frontend/js/pages/apps.js",
+  "src/frontend/js/pages/keys.js",
+  "src/frontend/js/pages/profile.js",
+  "src/frontend/js/pages/admin.js",
+  "src/frontend/js/core/boot.js",
+  "src/frontend/js/main.js",
+];
+
+const FRONTEND_CSS_FILES = [
+  "src/frontend/styles/base.css",
+  "src/frontend/styles/auth.css",
+  "src/frontend/styles/layout.css",
+  "src/frontend/styles/components.css",
+  "src/frontend/styles/pages.css",
+  "src/frontend/styles/responsive.css",
+];
+
+const html = read("src/frontend/index.html");
+const css = `${joinFiles(FRONTEND_CSS_FILES)}\n`;
+const js = `(() => {\n  "use strict";\n\n${joinFiles(FRONTEND_JS_FILES)}\n})();\n`;
+
+new Script(js, { filename: "assets/app.js" });
 
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
@@ -31,19 +87,20 @@ const assets = {
   "/robots.txt": "User-agent: *\nDisallow: /\n",
 };
 
-const marker = "__ASSETS__";
-const count = backend.split(marker).length - 1;
-if (count !== 1) {
-  throw new Error(`Expected exactly one ${marker} placeholder, found ${count}.`);
-}
+const backend = `${joinFiles(BACKEND_FILES)}\n`;
+const output = `const ASSETS = ${JSON.stringify(assets)};\n\n${backend}`;
 
-const output = backend.replace(marker, () => JSON.stringify(assets));
-if (output.includes(marker)) throw new Error("Asset placeholder was not fully replaced.");
+if (output.includes("__ASSETS__")) throw new Error("Asset placeholder was not fully replaced.");
+if (!output.includes("export default {")) throw new Error("Worker entrypoint export is missing.");
 
-const target = join(root, "worker.js");
-writeFileSync(target, output);
-console.log(`Built ${target}`);
+mkdirSync(join(root, "dist"), { recursive: true });
+writeFileSync(join(root, "dist/app.js"), js);
+writeFileSync(join(root, "dist/app.css"), css);
+writeFileSync(join(root, "worker.js"), output);
+
+console.log(`Built ${join(root, "worker.js")}`);
 console.log(`  worker.js: ${Buffer.byteLength(output).toLocaleString()} bytes`);
-console.log(`  html: ${Buffer.byteLength(html).toLocaleString()} bytes`);
-console.log(`  css:  ${Buffer.byteLength(css).toLocaleString()} bytes`);
-console.log(`  js:   ${Buffer.byteLength(js).toLocaleString()} bytes`);
+console.log(`  html:      ${Buffer.byteLength(html).toLocaleString()} bytes`);
+console.log(`  css:       ${Buffer.byteLength(css).toLocaleString()} bytes (${FRONTEND_CSS_FILES.length} files)`);
+console.log(`  js:        ${Buffer.byteLength(js).toLocaleString()} bytes (${FRONTEND_JS_FILES.length} files)`);
+console.log(`  backend:   ${Buffer.byteLength(backend).toLocaleString()} bytes (${BACKEND_FILES.length} files)`);

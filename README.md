@@ -2,14 +2,24 @@
 
 A single-file Cloudflare Worker website with a hand-written premium UI, a small JSON backend and **automatic D1 schema creation**. No framework, no build step required to deploy (the built `worker.js` is committed).
 
-## What is inside
+## Project structure
 
-- `worker.js` — the complete deployable Worker: UI, API and auto-SQL in one file.
-- `src/backend.js` — backend source (routes, auth, D1 schema, resolve API).
-- `src/app.css` — premium dark UI, fully hand-written.
-- `src/app.js` — frontend SPA (hash routing, modals, toasts, no dependencies).
-- `src/index.html` — app shell.
-- `build.mjs` — embeds the three frontend files into `worker.js`.
+- `worker.js` — the built, single deployable Worker (commit this file).
+- `src/backend/` — backend split by responsibility:
+  - `config.js` — limits, defaults and shared constants.
+  - `lib/` — errors, HTTP, crypto, cookies, validation, sessions, audit, rate limit, views and static helpers.
+  - `db/schema.js` — D1 schema and automatic migrations.
+  - `routes/` — `public`, `auth`, `profile`, `apps`, `keys`, `professor` and `resolve`.
+  - `router.js` — API route table and dispatcher.
+  - `index.js` — Worker `fetch` and `scheduled` entrypoints.
+- `src/frontend/` — frontend split page by page:
+  - `index.html` — app shell.
+  - `js/core/` — DOM, icons, state, formatting, API client, UI primitives and bootstrap.
+  - `js/components/` — shell/navigation and badges.
+  - `js/pages/` — `auth`, `dashboard`, `apps`, `keys`, `profile` and `admin`.
+  - `styles/` — `base`, `auth`, `layout`, `components`, `pages` and `responsive`.
+- `build.mjs` — concatenates the source in the right order, embeds the frontend and writes `worker.js`.
+- `dist/` — generated `app.js` / `app.css` for debugging (gitignored; the tests read `dist/app.js`).
 - `wrangler.toml` — deploy config for the `crack` D1 database.
 
 ## Deploy from the Cloudflare dashboard (phone-friendly)
@@ -104,12 +114,13 @@ Errors use `{ "success": false, "error": "CODE", "message": "..." }`.
 From the repository root:
 
 ```bash
+node build.mjs        # writes worker.js and dist/app.js first
 node test-local.mjs   # backend + auto SQL (in-memory D1)
-node test-ui.mjs      # DOM rendering (linkedom)
+node test-ui.mjs      # DOM rendering (linkedom, reads dist/app.js)
 node test-compat.mjs  # existing legacy schema/data compatibility
 ```
 
-Run `npm install --ignore-scripts --no-bin-links` once for `linkedom`, then `npm test`. `test-ui.mjs` uses `linkedom` from `node_modules`;
+Run `npm install --ignore-scripts --no-bin-links` once for `linkedom`, then `npm test` (its pretest builds automatically). `test-ui.mjs` uses `linkedom` from `node_modules`;
 `test-compat.mjs` embeds a legacy schema and hash helper so it proves the
 Worker can run against an existing database without any old source files.
 
@@ -121,4 +132,4 @@ After editing the files in `src/`:
 node build.mjs
 ```
 
-Then deploy `worker.js` again. The source files are kept separate for readability; the deployed file stays a single self-contained script.
+`build.mjs` concatenates `src/backend/` in dependency order, wraps `src/frontend/js/` in one IIFE, concatenates `src/frontend/styles/` in cascade order, and embeds everything into `worker.js`. It also writes `dist/app.js` and `dist/app.css` and syntax-checks the frontend bundle. Deploy `worker.js` again afterwards; the deployed file stays a single self-contained script.

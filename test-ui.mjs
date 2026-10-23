@@ -6,8 +6,8 @@ import vm from "node:vm";
 import { parseHTML } from "linkedom";
 
 const root = dirname(fileURLToPath(import.meta.url));
-const html = readFileSync(join(root, "src/index.html"), "utf8");
-const client = readFileSync(join(root, "src/app.js"), "utf8");
+const html = readFileSync(join(root, "src/frontend/index.html"), "utf8");
+const client = readFileSync(join(root, "dist/app.js"), "utf8");
 
 const ORIGIN = "https://cracklib.test";
 const CONFIG = {
