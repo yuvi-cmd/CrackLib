@@ -67,6 +67,7 @@ test("professor user list, detail modal and referrals render", async () => {
 
   await waitFor(() => document.body.textContent.includes("student1"));
   assert.match(document.body.textContent, /REF-ABC123/);
+  assert.ok(document.querySelector(".user-mobile-item"));
 
   click(window, document, '[data-action="user-detail"][data-id="5"]');
   await waitFor(() => document.querySelector("#user-detail-body")?.textContent.includes("com.example.demo"));

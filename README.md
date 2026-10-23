@@ -6,8 +6,9 @@ download URLs, and generate up to two unique resolve keys. The native client
 sends a key plus an Android package name and receives only that user's matching
 `libname` and `url`.
 
-The site lives at the repository root. The Android JNI project is kept locally
-for development but is not tracked in this website repository.
+This folder is the canonical website/server source and the Cloudflare deploy
+target. It contains the Worker, D1 migrations, compiled SPA assets, tests, and
+deployment configuration in one repository.
 
 ## Features
 

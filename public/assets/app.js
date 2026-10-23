@@ -189,29 +189,29 @@ function roleBadge(role) {
 }
 
 function statCard(iconName, label, value, hint) {
-  return `<div class="card flex items-start gap-4 p-5">
-    <span class="stat-icon">${icon(iconName, "h-5 w-5")}</span>
+  return `<div class="stat-card">
+    <span class="stat-icon">${icon(iconName, "h-[18px] w-[18px]")}</span>
     <div class="min-w-0">
-      <p class="text-xs font-medium uppercase tracking-wider text-slate-500">${esc(label)}</p>
-      <p class="mt-1 truncate text-2xl font-semibold text-slate-900">${esc(value)}</p>
-      <p class="mt-0.5 text-xs text-slate-500">${esc(hint)}</p>
+      <p class="stat-label">${esc(label)}</p>
+      <p class="stat-value">${esc(value)}</p>
+      <p class="stat-hint hidden sm:block">${esc(hint)}</p>
     </div>
   </div>`;
 }
 
 function emptyState(iconName, title, text) {
-  return `<div class="table-empty">
-    <span class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100/80 text-slate-500">${icon(iconName)}</span>
-    <p class="text-sm font-medium text-slate-700">${esc(title)}</p>
-    <p class="mt-1 text-xs text-slate-500">${esc(text)}</p>
+  return `<div class="empty-state">
+    <span class="empty-icon">${icon(iconName, "h-5 w-5")}</span>
+    <p class="text-sm font-semibold text-slate-800">${esc(title)}</p>
+    <p class="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-slate-500">${esc(text)}</p>
   </div>`;
 }
 
 function errorPanel(message) {
-  return `<div class="card p-8 text-center">
-    <span class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-600">${icon("alert")}</span>
-    <p class="text-sm text-slate-700">${esc(message || "Could not load this page.")}</p>
-    <button class="btn-ghost mt-4" data-action="reload-page">${icon("refresh", "h-4 w-4")} Try again</button>
+  return `<div class="surface p-8 text-center">
+    <span class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">${icon("alert")}</span>
+    <p class="text-sm font-medium text-slate-700">${esc(message || "Could not load this page.")}</p>
+    <button class="btn-secondary mt-4" data-action="reload-page">${icon("refresh", "h-4 w-4")} Try again</button>
   </div>`;
 }
 
@@ -219,7 +219,7 @@ function loadingRows(cols) {
   return `<div class="space-y-3 p-4">${Array.from({ length: 4 })
     .map(
       () =>
-        `<div class="flex animate-pulse items-center gap-4"><div class="h-3 w-1/3 rounded bg-slate-200/70"></div><div class="h-3 w-1/6 rounded bg-slate-100/80"></div><div class="h-3 w-1/5 rounded bg-slate-100/80"></div><div class="ml-auto h-3 w-16 rounded bg-slate-100/80"></div></div>`,
+        `<div class="flex animate-pulse items-center gap-3 rounded-2xl border border-slate-100 p-3"><div class="h-10 w-10 rounded-xl bg-slate-100"></div><div class="min-w-0 flex-1 space-y-2"><div class="h-3 w-2/5 rounded bg-slate-200/70"></div><div class="h-2.5 w-1/4 rounded bg-slate-100"></div></div><div class="h-3 w-12 rounded bg-slate-100"></div></div>`,
     )
     .join("")}</div>`;
 }
@@ -228,12 +228,12 @@ function pager(total, page, limit, action) {
   const pages = Math.max(1, Math.ceil(total / limit));
   const start = total === 0 ? 0 : (page - 1) * limit + 1;
   const end = Math.min(total, page * limit);
-  return `<div class="flex flex-col gap-3 border-t border-slate-200/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-    <p class="text-xs text-slate-500">Showing ${start}–${end} of ${total}</p>
-    <div class="flex items-center gap-2">
-      <button class="btn-ghost btn-sm" data-action="${action}" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
-      <span class="px-2 text-xs text-slate-500">Page ${page} / ${pages}</span>
-      <button class="btn-ghost btn-sm" data-action="${action}" data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Next</button>
+  return `<div class="flex flex-col gap-3 border-t border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+    <p class="text-[11px] font-medium text-slate-500">Showing ${start}–${end} of ${total}</p>
+    <div class="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+      <button class="btn-secondary btn-sm" data-action="${action}" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
+      <span class="order-first col-span-2 self-center px-2 text-center text-[11px] text-slate-500 sm:order-none sm:col-span-1">Page ${page} of ${pages}</span>
+      <button class="btn-secondary btn-sm" data-action="${action}" data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Next</button>
     </div>
   </div>`;
 }
@@ -253,79 +253,99 @@ function navigate(path, { replace = false } = {}) {
   renderRoute();
 }
 
+function initials(value) {
+  return String(value || "?").slice(0, 2).toUpperCase();
+}
+
 function layout(active, title, subtitle, content) {
   const user = state.user;
   const professor = user.role === "professor";
   const navLink = (key, href, label, iconName) =>
-    `<a href="${href}" data-link class="sidebar-link ${active === key ? "active" : ""}">${icon(iconName, "h-[18px] w-[18px]")}<span>${label}</span></a>`;
+    `<a href="${href}" data-link class="sidebar-link ${active === key ? "active" : ""}" ${active === key ? 'aria-current="page"' : ""}>${icon(iconName, "h-[18px] w-[18px]")}<span>${label}</span></a>`;
   const mobileLink = (key, href, label, iconName) =>
-    `<a href="${href}" data-link class="mobile-nav-link ${active === key ? "active" : ""}">${icon(iconName)}<span>${label}</span></a>`;
+    `<a href="${href}" data-link class="bottom-nav-link ${active === key ? "active" : ""}" ${active === key ? 'aria-current="page"' : ""}>${icon(iconName)}<span>${label}</span></a>`;
+  const moreActive = ["p-users", "p-referrals", "settings"].includes(active);
 
   const mobileNav = professor
     ? `${mobileLink("overview", "/dashboard", "Home", "grid")}
        ${mobileLink("apps", "/dashboard?tab=apps", "Apps", "package")}
        ${mobileLink("keys", "/dashboard?tab=keys", "Keys", "key")}
-       ${mobileLink("p-users", "/professor/users", "Users", "users")}
-       ${mobileLink("p-referrals", "/professor/referrals", "Codes", "ticket")}`
+       <button type="button" data-action="open-more" class="bottom-nav-link ${moreActive ? "active" : ""}" aria-label="Open more options">${icon("menu")}<span>More</span></button>`
     : `${mobileLink("overview", "/dashboard", "Home", "grid")}
        ${mobileLink("apps", "/dashboard?tab=apps", "Apps", "package")}
        ${mobileLink("keys", "/dashboard?tab=keys", "Keys", "key")}
        ${mobileLink("settings", "/settings", "Settings", "settings")}`;
 
-  $("#root").innerHTML = `<div class="min-h-screen lg:flex">
-    <aside id="sidebar" class="hidden w-72 shrink-0 flex-col border-r border-white/70 bg-white/55 backdrop-blur-xl lg:sticky lg:top-0 lg:flex lg:h-screen">
-      <div class="flex h-20 items-center gap-3 px-5">
-        <span class="brand-mark h-10 w-10">${icon("shield", "h-5 w-5")}</span>
+  $("#root").innerHTML = `<div class="app-shell">
+    <aside id="sidebar" class="app-sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-mark">${icon("shield", "h-5 w-5")}</span>
         <div>
-          <p class="text-sm font-bold tracking-[0.18em] text-slate-900">ARC LIB</p>
-          <p class="text-[10px] font-medium uppercase tracking-[0.28em] text-emerald-600">Manager</p>
+          <p class="brand-word">ARC LIB</p>
+          <p class="brand-sub">Manager</p>
         </div>
       </div>
-      <nav class="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+      <nav class="flex-1 overflow-y-auto px-3 pb-4">
         <p class="nav-label">Workspace</p>
-        ${navLink("overview", "/dashboard", "Overview", "grid")}
-        ${navLink("apps", "/dashboard?tab=apps", "Applications", "package")}
-        ${navLink("keys", "/dashboard?tab=keys", "Unique keys", "key")}
-        ${navLink("settings", "/settings", "Settings", "settings")}
+        <div class="space-y-1">
+          ${navLink("overview", "/dashboard", "Overview", "grid")}
+          ${navLink("apps", "/dashboard?tab=apps", "Applications", "package")}
+          ${navLink("keys", "/dashboard?tab=keys", "Unique keys", "key")}
+          ${navLink("settings", "/settings", "Settings", "settings")}
+        </div>
         ${
           professor
-            ? `<p class="nav-label mt-5">Professor</p>
-               ${navLink("p-users", "/professor/users", "User accounts", "users")}
-               ${navLink("p-referrals", "/professor/referrals", "Referral codes", "ticket")}`
+            ? `<p class="nav-label">Professor</p>
+               <div class="space-y-1">
+                 ${navLink("p-users", "/professor/users", "User accounts", "users")}
+                 ${navLink("p-referrals", "/professor/referrals", "Referral codes", "ticket")}
+               </div>`
             : ""
         }
       </nav>
-      <div class="border-t border-white/70 p-3">
-        <a href="/settings" data-link class="flex items-center gap-3 rounded-2xl border border-white/70 bg-white/60 px-3 py-2.5 transition hover:border-emerald-200 hover:bg-emerald-50/50">
-          <span class="avatar">${esc(user.username.slice(0, 2).toUpperCase())}</span>
+      <div class="border-t border-slate-200/80 p-3">
+        <a href="/settings" data-link class="profile-card">
+          <span class="avatar">${esc(initials(user.username))}</span>
           <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-semibold text-slate-900">${esc(user.username)}</p>
+            <p class="truncate text-sm font-semibold text-slate-950">${esc(user.username)}</p>
             <p class="text-[11px] capitalize text-slate-500">${esc(user.role)}</p>
           </div>
           ${roleBadge(user.role)}
         </a>
-        <button class="sidebar-link mt-1 w-full text-rose-600 hover:bg-rose-50 hover:text-rose-700" data-action="logout">${icon("logout", "h-[18px] w-[18px]")}<span>Sign out</span></button>
+        <button class="sidebar-link danger mt-1 w-full" data-action="logout">${icon("logout", "h-[18px] w-[18px]")}<span>Sign out</span></button>
       </div>
     </aside>
-    <div class="flex min-h-screen min-w-0 flex-1 flex-col">
-      <header class="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-white/70 bg-white/65 px-4 backdrop-blur-xl sm:px-6 lg:px-10">
-        <div class="flex min-w-0 items-center gap-3">
-          <span class="brand-mark h-9 w-9 lg:hidden">${icon("shield", "h-[18px] w-[18px]")}</span>
-          <div class="min-w-0">
-            <h1 class="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">${esc(title)}</h1>
-            <p class="truncate text-xs text-slate-500">${esc(subtitle)}</p>
-          </div>
-        </div>
-        <div class="flex shrink-0 items-center gap-2">
-          <span class="hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 sm:flex">
-            <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"></span> Protected
+
+    <div class="app-main">
+      <header class="app-topbar">
+        <a href="/dashboard" data-link class="mobile-brand">
+          <span class="brand-mark h-9 w-9 rounded-xl">${icon("shield", "h-[18px] w-[18px]")}</span>
+          <span class="min-w-0">
+            <span class="block brand-word">ARC LIB</span>
+            <span class="block brand-sub">Manager</span>
           </span>
-          <a href="/settings" data-link class="avatar lg:hidden" aria-label="Account settings">${esc(user.username.slice(0, 2).toUpperCase())}</a>
+        </a>
+        <div class="hidden min-w-0 lg:block">
+          <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">Private console</p>
+          <p class="truncate text-sm font-semibold text-slate-950">ARC LIB MANAGER</p>
+        </div>
+        <div class="ml-auto flex shrink-0 items-center gap-2">
+          <span class="status-chip hidden sm:inline-flex"><span class="status-dot"></span> Protected</span>
+          <a href="/settings" data-link class="avatar" aria-label="Account settings">${esc(initials(user.username))}</a>
         </div>
       </header>
-      <main id="page-content" class="w-full max-w-[1500px] flex-1 px-4 pb-28 pt-5 sm:px-6 sm:pt-6 lg:px-10 lg:pb-10">${content}</main>
+
+      <main id="page-content" class="page-wrap">
+        <div class="page-intro">
+          <p class="eyebrow">${professor ? "Professor workspace" : "Workspace"}</p>
+          <h1 class="page-title">${esc(title)}</h1>
+          <p class="page-subtitle">${esc(subtitle)}</p>
+        </div>
+        ${content}
+      </main>
+
+      <nav class="bottom-nav" aria-label="Primary">${mobileNav}</nav>
     </div>
-    <nav class="mobile-nav" aria-label="Primary">${mobileNav}</nav>
   </div>`;
 }
 
@@ -337,14 +357,12 @@ function authLayout(content) {
       <p class="mt-1 text-[11px] leading-relaxed text-slate-500">${text}</p>
     </div>`;
 
-  return `<div class="auth-bg flex min-h-screen items-center justify-center px-4 py-8 sm:py-12">
-    <div class="relative z-10 mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_.95fr] lg:px-6">
-      <section class="hidden lg:block">
-        <span class="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white/60 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-700 backdrop-blur">
-          <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span> Control plane
-        </span>
-        <h1 class="mt-6 max-w-xl text-5xl font-semibold leading-[1.05] tracking-tight text-slate-900">
-          Resolution infrastructure, <span class="bg-gradient-to-r from-emerald-600 to-cyan-600 bg-clip-text text-transparent">refined.</span>
+  return `<div class="auth-bg">
+    <div class="auth-shell">
+      <section class="auth-story">
+        <span class="eyebrow">Private control plane</span>
+        <h1 class="mt-4 max-w-xl text-5xl font-semibold leading-[1.05] tracking-tight text-slate-950">
+          Resolution infrastructure, <span class="text-emerald-600">refined.</span>
         </h1>
         <p class="mt-5 max-w-md text-sm leading-relaxed text-slate-500">
           A private, mobile-first console for per-user library resolution. Register packages,
@@ -355,33 +373,31 @@ function authLayout(content) {
           ${feature("key", "Revocable", "Rotate or revoke access without redeploying.")}
           ${feature("clock", "Audited", "Every sensitive action leaves a trace.")}
         </div>
-        <p class="mt-10 text-[11px] font-medium uppercase tracking-[0.24em] text-slate-400">Private access · no public indexing</p>
+        <p class="mt-10 text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-400">Private access · no public indexing</p>
       </section>
 
-      <div class="w-full max-w-md justify-self-center lg:justify-self-end">
-        <div class="mb-6 flex items-center justify-center gap-3 lg:hidden">
-          <span class="brand-mark h-11 w-11">${icon("shield", "h-6 w-6")}</span>
+      <section class="w-full max-w-md justify-self-center lg:justify-self-end">
+        <div class="auth-mobile-brand">
+          <span class="brand-mark h-11 w-11 rounded-2xl">${icon("shield", "h-6 w-6")}</span>
           <div>
-            <p class="text-lg font-bold tracking-[0.2em] text-slate-900">ARC LIB</p>
-            <p class="text-[10px] font-semibold uppercase tracking-[0.32em] text-emerald-600">Manager</p>
+            <p class="text-lg font-bold tracking-[0.18em] text-slate-950">ARC LIB</p>
+            <p class="brand-sub">Manager</p>
           </div>
         </div>
-        <div class="card p-6 sm:p-8">${content}</div>
-        <p class="mt-6 flex items-center justify-center gap-2 text-center text-[11px] text-slate-400">
+        <div class="auth-card">${content}</div>
+        <p class="auth-foot flex items-center justify-center gap-2">
           ${icon("lock", "h-3.5 w-3.5")} Encrypted session · CSRF protected
         </p>
-      </div>
+      </section>
     </div>
   </div>`;
 }
 
 function renderLogin() {
   $("#root").innerHTML = authLayout(`
-    <div class="mb-6">
-      <div class="mb-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-        ${icon("user", "h-3.5 w-3.5")} User & professor access
-      </div>
-      <h2 class="text-2xl font-semibold tracking-tight text-slate-900">Welcome back</h2>
+    <div class="mb-7">
+      <span class="eyebrow">Secure access</span>
+      <h2 class="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Welcome back</h2>
       <p class="mt-1.5 text-sm text-slate-500">Sign in to your resolution console.</p>
     </div>
     <form id="login-form" class="space-y-4" novalidate>
@@ -395,17 +411,20 @@ function renderLogin() {
       </label>
       <button class="btn-primary w-full" type="submit">${icon("lock", "h-4 w-4")} Sign in securely</button>
     </form>
-    <p class="mt-6 text-center text-sm text-slate-500">New here? <a class="link" href="/register" data-link>Create an account</a></p>
+    <div class="mt-6 flex items-center gap-3">
+      <span class="h-px flex-1 bg-slate-100"></span>
+      <span class="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Invite only</span>
+      <span class="h-px flex-1 bg-slate-100"></span>
+    </div>
+    <p class="mt-5 text-center text-sm text-slate-500">New here? <a class="link" href="/register" data-link>Create an account</a></p>
   `);
 }
 
 async function renderRegister() {
   $("#root").innerHTML = authLayout(`
-    <div class="mb-6">
-      <div class="mb-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-        ${icon("ticket", "h-3.5 w-3.5")} Invite only
-      </div>
-      <h2 class="text-2xl font-semibold tracking-tight text-slate-900">Create your account</h2>
+    <div class="mb-7">
+      <span class="eyebrow">Invite only</span>
+      <h2 class="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Create your account</h2>
       <p class="mt-1.5 text-sm text-slate-500">Registration requires a valid referral code.</p>
     </div>
     <form id="register-form" class="space-y-4" novalidate>
@@ -426,7 +445,7 @@ async function renderRegister() {
       </label>
       <button class="btn-primary w-full" type="submit">Create account</button>
     </form>
-    <p class="mt-6 text-center text-sm text-slate-500">Already registered? <a class="link" href="/login" data-link>Sign in</a></p>
+    <p class="mt-5 text-center text-sm text-slate-500">Already registered? <a class="link" href="/login" data-link>Sign in</a></p>
   `);
 
   try {
@@ -444,8 +463,9 @@ async function renderRegister() {
 }
 
 function renderNotFound() {
-  const body = `<div class="card mx-auto max-w-lg p-10 text-center">
-    <p class="text-5xl font-bold text-slate-900">404</p>
+  const body = `<div class="surface mx-auto max-w-lg p-8 text-center">
+    <span class="empty-icon">${icon("alert", "h-5 w-5")}</span>
+    <p class="text-5xl font-semibold tracking-tight text-slate-950">404</p>
     <p class="mt-2 text-sm text-slate-500">This page does not exist.</p>
     <a class="btn-primary mt-6 inline-flex" href="${state.user ? "/dashboard" : "/login"}" data-link>Go to ${state.user ? "dashboard" : "sign in"}</a>
   </div>`;
@@ -454,6 +474,7 @@ function renderNotFound() {
 }
 
 async function renderRoute() {
+  if ($("#modal-root")?.innerHTML) closeModal(false);
   const path = location.pathname;
   const params = new URLSearchParams(location.search);
 
@@ -509,60 +530,78 @@ async function renderOverview() {
     if (!document.body.contains(target)) return;
     const stats = data.stats || {};
     const actions = data.recent_activity || [];
-    target.innerHTML = `<div class="space-y-6">
-      <section class="hero-panel">
-        <div class="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-[0.3em] text-emerald-100/80">Command center</p>
-            <h2 class="mt-2 truncate text-2xl font-semibold tracking-tight text-white sm:text-3xl">Welcome back, ${esc(state.user.username)}</h2>
-            <p class="mt-1 text-sm text-emerald-50/80">Your resolution infrastructure is online.</p>
+    target.innerHTML = `<div class="space-y-5">
+      <section class="hero-card">
+        <div class="relative z-10">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span class="hero-eyebrow">Command center</span>
+            <span class="hero-chip"><span class="status-dot"></span> Online</span>
           </div>
-          <div class="flex flex-wrap gap-2">
-            <span class="hero-chip">${icon("shield", "h-3.5 w-3.5")} ${state.user.role === "professor" ? "Professor console" : "User workspace"}</span>
-            <span class="hero-chip">${icon("key", "h-3.5 w-3.5")} ${stats.active_keys ?? 0} active keys</span>
+          <h2 class="hero-title">Welcome back, ${esc(state.user.username)}</h2>
+          <p class="hero-text">Your resolution infrastructure is online. ${stats.active_keys ?? 0} active ${Number(stats.active_keys) === 1 ? "key" : "keys"} ready for native clients.</p>
+          <div class="mt-5 flex flex-col gap-2 sm:flex-row">
+            <a class="hero-action" href="/dashboard?tab=keys" data-link>${icon("key", "h-4 w-4")} Generate a key</a>
+            <a class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-sm font-semibold text-white transition hover:bg-white/15" href="/dashboard?tab=apps" data-link>${icon("plus", "h-4 w-4")} Add application</a>
           </div>
         </div>
       </section>
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         ${statCard("package", "Applications", stats.apps ?? 0, "Registered packages")}
-        ${statCard("key", "Active keys", stats.active_keys ?? 0, `Limit ${state.maxActiveKeys} per account`)}
+        ${statCard("key", "Active keys", stats.active_keys ?? 0, `Limit ${state.maxActiveKeys}`)}
         ${statCard("shield", "Revoked keys", stats.revoked_keys ?? 0, "Rotation history")}
         ${statCard("calendar", "Member since", fmtShort(data.account_created_at), "Account created")}
       </div>
-      <div class="grid gap-6 xl:grid-cols-3">
-        <div class="card xl:col-span-2">
-          <div class="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
+
+      <div class="grid gap-5 xl:grid-cols-3">
+        <section class="surface overflow-hidden xl:col-span-2">
+          <div class="section-head">
             <div>
-              <h2 class="text-sm font-semibold text-slate-900">Recent activity</h2>
-              <p class="text-xs text-slate-500">Security-relevant events on your account</p>
+              <h2 class="section-title">Recent activity</h2>
+              <p class="section-sub">Security-relevant events on your account</p>
             </div>
-            <span class="text-slate-500">${icon("clock", "h-4 w-4")}</span>
+            <span class="text-slate-400">${icon("clock", "h-4 w-4")}</span>
           </div>
           ${
             actions.length
-              ? `<ul class="divide-y divide-slate-200/70">${actions
+              ? `<ul class="divide-y divide-slate-100">${actions
                   .map(
-                    (item) => `<li class="flex items-start gap-3 px-5 py-3">
-                      <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100/80 text-slate-500">${icon(activityIcon(item.action), "h-4 w-4")}</span>
+                    (item) => `<li class="activity-row">
+                      <span class="activity-icon">${icon(activityIcon(item.action), "h-4 w-4")}</span>
                       <div class="min-w-0 flex-1">
-                        <p class="text-sm text-slate-700">${esc(activityLabel(item.action))}</p>
-                        <p class="text-xs text-slate-500">${esc(fmt(item.created_at))}</p>
+                        <p class="text-sm font-medium text-slate-800">${esc(activityLabel(item.action))}</p>
+                        <p class="mt-0.5 text-xs text-slate-500">${esc(fmt(item.created_at))}</p>
                       </div>
                     </li>`,
                   )
                   .join("")}</ul>`
               : emptyState("clock", "No activity yet", "Events appear here as you use your account.")
           }
-        </div>
-        <div class="card p-5">
-          <h2 class="text-sm font-semibold text-slate-900">Quick actions</h2>
-          <p class="mt-1 text-xs text-slate-500">Everything you need to get running.</p>
-          <div class="mt-4 space-y-2">
-            <a class="quick-link" href="/dashboard?tab=apps" data-link><span class="stat-icon">${icon("plus", "h-4 w-4")}</span><span class="flex-1">Add an application</span>${icon("arrow", "h-4 w-4")}</a>
-            <a class="quick-link" href="/dashboard?tab=keys" data-link><span class="stat-icon">${icon("key", "h-4 w-4")}</span><span class="flex-1">Generate a unique key</span>${icon("arrow", "h-4 w-4")}</a>
-            <a class="quick-link" href="/settings" data-link><span class="stat-icon">${icon("lock", "h-4 w-4")}</span><span class="flex-1">Change password</span>${icon("arrow", "h-4 w-4")}</a>
+        </section>
+
+        <section class="surface p-4 sm:p-5">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <h2 class="section-title">Quick actions</h2>
+              <p class="section-sub">Everything you need to get running.</p>
+            </div>
+            <span class="text-slate-400">${icon("arrow", "h-4 w-4")}</span>
           </div>
-        </div>
+          <div class="mt-4 grid grid-cols-2 gap-2.5 xl:grid-cols-1">
+            <a class="quick-action" href="/dashboard?tab=apps" data-link>
+              <span class="stat-icon">${icon("plus", "h-4 w-4")}</span>
+              <span class="mt-3 flex items-center justify-between gap-2">Add application ${icon("arrow", "h-3.5 w-3.5")}</span>
+            </a>
+            <a class="quick-action" href="/dashboard?tab=keys" data-link>
+              <span class="stat-icon">${icon("key", "h-4 w-4")}</span>
+              <span class="mt-3 flex items-center justify-between gap-2">Generate key ${icon("arrow", "h-3.5 w-3.5")}</span>
+            </a>
+            <a class="quick-action" href="/settings" data-link>
+              <span class="stat-icon">${icon("lock", "h-4 w-4")}</span>
+              <span class="mt-3 flex items-center justify-between gap-2">Security ${icon("arrow", "h-3.5 w-3.5")}</span>
+            </a>
+          </div>
+        </section>
       </div>
     </div>`;
   } catch (error) {
@@ -596,13 +635,13 @@ function activityIcon(action) {
 }
 
 function renderApps() {
-  layout("apps", "Applications", "Register packages and their library endpoints", `
-    <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="relative w-full sm:max-w-md">
-        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">${icon("search", "h-4 w-4")}</span>
-        <input id="app-search" class="input pl-9" placeholder="Search by app name or package" value="${esc(cache.apps.q)}" autocomplete="off" />
+  layout("apps", "Applications", "Register packages and control their library endpoints", `
+    <div class="toolbar">
+      <div class="search-wrap">
+        <span class="search-icon">${icon("search", "h-4 w-4")}</span>
+        <input id="app-search" class="search-input" placeholder="Search by app name or package" value="${esc(cache.apps.q)}" autocomplete="off" />
       </div>
-      <button class="btn-primary shrink-0" data-action="app-add">${icon("plus", "h-4 w-4")} Add application</button>
+      <button class="btn-primary w-full sm:w-auto" data-action="app-add">${icon("plus", "h-4 w-4")} Add application</button>
     </div>
     <div id="apps-area"></div>
   `);
@@ -624,7 +663,7 @@ function renderApps() {
 async function loadApps() {
   const target = $("#apps-area");
   if (!target) return;
-  target.innerHTML = `<div class="card">${loadingRows(5)}</div>`;
+  target.innerHTML = `<div class="surface">${loadingRows(5)}</div>`;
   const query = cache.apps.q;
   const page = cache.apps.page;
   try {
@@ -635,37 +674,70 @@ async function loadApps() {
     cache.apps.items = data.items || [];
     cache.apps.total = data.total || 0;
     const items = data.items || [];
-    target.innerHTML = `<div class="card overflow-hidden">
+    target.innerHTML = `<div class="surface overflow-hidden">
       ${
         items.length
-          ? `<div class="overflow-x-auto"><table class="data-table">
-              <thead><tr><th>Application</th><th>Library</th><th>Endpoint</th><th>Status</th><th>Updated</th><th class="text-right">Actions</th></tr></thead>
-              <tbody>${items
-                .map(
-                  (app) => `<tr>
-                    <td>
-                      <p class="font-medium text-slate-900">${esc(app.app_name || app.package_name)}</p>
-                      <p class="font-mono text-[11px] text-slate-500">${esc(app.package_name)}</p>
-                    </td>
-                    <td class="font-mono text-xs text-slate-400">${esc(app.lib_name)}</td>
-                    <td>
-                      <a class="inline-flex max-w-[230px] items-center gap-1 truncate text-xs text-sky-600 hover:text-sky-700" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">
-                        <span class="truncate">${esc(shortUrl(app.url))}</span>${icon("external", "h-3 w-3 shrink-0")}
-                      </a>
-                    </td>
-                    <td>${statusBadge(app.status)}</td>
-                    <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmt(app.updated_at))}</td>
-                    <td>
-                      <div class="flex justify-end gap-1">
-                        <button class="icon-btn" data-action="app-view" data-id="${app.id}" title="View details">${icon("eye", "h-4 w-4")}</button>
-                        <button class="icon-btn" data-action="app-edit" data-id="${app.id}" title="Edit">${icon("edit", "h-4 w-4")}</button>
-                        <button class="icon-btn icon-btn-danger" data-action="app-delete" data-id="${app.id}" title="Delete">${icon("trash", "h-4 w-4")}</button>
-                      </div>
-                    </td>
-                  </tr>`,
-                )
-                .join("")}</tbody>
-            </table></div>`
+          ? `<div class="hidden table-wrap md:block">
+              <table class="data-table">
+                <thead><tr><th>Application</th><th>Library</th><th>Endpoint</th><th>Status</th><th>Updated</th><th class="text-right">Actions</th></tr></thead>
+                <tbody>${items
+                  .map(
+                    (app) => `<tr>
+                      <td>
+                        <p class="font-semibold text-slate-950">${esc(app.app_name || app.package_name)}</p>
+                        <p class="mt-0.5 font-mono text-[11px] text-slate-500">${esc(app.package_name)}</p>
+                      </td>
+                      <td class="font-mono text-xs text-slate-500">${esc(app.lib_name)}</td>
+                      <td>
+                        <a class="inline-flex max-w-[230px] items-center gap-1 truncate text-xs text-emerald-700 hover:text-emerald-800" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">
+                          <span class="truncate">${esc(shortUrl(app.url))}</span>${icon("external", "h-3 w-3 shrink-0")}
+                        </a>
+                      </td>
+                      <td>${statusBadge(app.status)}</td>
+                      <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmt(app.updated_at))}</td>
+                      <td>
+                        <div class="flex justify-end gap-1">
+                          <button class="icon-btn" data-action="app-view" data-id="${app.id}" title="View details">${icon("eye", "h-4 w-4")}</button>
+                          <button class="icon-btn" data-action="app-edit" data-id="${app.id}" title="Edit">${icon("edit", "h-4 w-4")}</button>
+                          <button class="icon-btn icon-btn-danger" data-action="app-delete" data-id="${app.id}" title="Delete">${icon("trash", "h-4 w-4")}</button>
+                        </div>
+                      </td>
+                    </tr>`,
+                  )
+                  .join("")}</tbody>
+              </table>
+            </div>
+            <div class="space-y-3 p-3 md:hidden">${items
+              .map(
+                (app) => `<article class="app-mobile-item mobile-card">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <h3 class="truncate text-[15px] font-semibold text-slate-950">${esc(app.app_name || app.package_name)}</h3>
+                      <p class="mt-0.5 break-all font-mono text-[11px] text-slate-500">${esc(app.package_name)}</p>
+                    </div>
+                    ${statusBadge(app.status)}
+                  </div>
+                  <div class="mt-3 grid grid-cols-2 gap-3">
+                    <div>
+                      <p class="meta-label">Library</p>
+                      <p class="mt-1 truncate font-mono text-xs text-slate-700">${esc(app.lib_name)}</p>
+                    </div>
+                    <div>
+                      <p class="meta-label">Updated</p>
+                      <p class="mt-1 text-xs text-slate-600">${esc(fmtShort(app.updated_at))}</p>
+                    </div>
+                  </div>
+                  <a class="endpoint-link" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">
+                    <span class="min-w-0 flex-1 truncate">${esc(shortUrl(app.url))}</span>${icon("external", "h-3.5 w-3.5 shrink-0")}
+                  </a>
+                  <div class="mt-3 grid grid-cols-[1fr_1fr_44px] gap-2">
+                    <button class="btn-secondary btn-sm" data-action="app-view" data-id="${app.id}">${icon("eye", "h-3.5 w-3.5")} View</button>
+                    <button class="btn-secondary btn-sm" data-action="app-edit" data-id="${app.id}">${icon("edit", "h-3.5 w-3.5")} Edit</button>
+                    <button class="icon-btn icon-btn-danger" data-action="app-delete" data-id="${app.id}" aria-label="Delete application">${icon("trash", "h-4 w-4")}</button>
+                  </div>
+                </article>`,
+              )
+              .join("")}</div>`
           : emptyState("package", "No applications yet", "Add your first package to start resolving libraries.")
       }
       ${pager(data.total || 0, data.page || 1, data.limit || 10, "apps-page")}
@@ -682,7 +754,7 @@ function openAppModal(app = null) {
     body: `<form id="app-form" class="space-y-4">
       <input type="hidden" name="id" value="${app ? app.id : ""}" />
       <label class="block">
-        <span class="label">Display name <span class="text-slate-400">(optional)</span></span>
+        <span class="label">Display name <span class="normal-case tracking-normal text-slate-400">(optional)</span></span>
         <input class="input" name="app_name" maxlength="64" value="${esc(app?.app_name || "")}" placeholder="My game" />
       </label>
       <label class="block">
@@ -690,20 +762,24 @@ function openAppModal(app = null) {
         <input class="input font-mono" name="package_name" maxlength="255" value="${esc(app?.package_name || "")}" placeholder="com.example.game" required />
         <span class="hint">Must match the Android package exactly.</span>
       </label>
-      <label class="block">
-        <span class="label">Library name</span>
-        <input class="input font-mono" name="lib_name" maxlength="128" value="${esc(app?.lib_name || "")}" placeholder="libgame.so" required />
-      </label>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class="block">
+          <span class="label">Library name</span>
+          <input class="input font-mono" name="lib_name" maxlength="128" value="${esc(app?.lib_name || "")}" placeholder="libgame.so" required />
+        </label>
+        <label class="block">
+          <span class="label">Status</span>
+          <div class="flex min-h-[48px] items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-500">Active by default</div>
+        </label>
+      </div>
       <label class="block">
         <span class="label">Download URL</span>
         <input class="input" name="url" type="url" maxlength="2048" value="${esc(app?.url || "")}" placeholder="https://example.com/libgame.so" required />
         <span class="hint">HTTPS is required unless explicitly allowed by the server.</span>
       </label>
-      <div class="flex justify-end gap-2 pt-2">
-        <button class="btn-ghost" type="button" data-action="close-modal">Cancel</button>
-        <button class="btn-primary" type="submit">${editing ? "Save changes" : "Add application"}</button>
-      </div>
     </form>`,
+    footer: `<button class="btn-secondary" type="button" data-action="close-modal">Cancel</button>
+      <button class="btn-primary" type="submit" form="app-form">${editing ? "Save changes" : "Add application"}</button>`,
   });
 }
 
@@ -711,25 +787,24 @@ function openAppDetails(app) {
   openModal({
     title: app.app_name || app.package_name,
     body: `<div class="space-y-4">
+      <div class="flex flex-wrap items-center gap-2">${statusBadge(app.status)}<span class="text-xs text-slate-400">Updated ${esc(fmt(app.updated_at))}</span></div>
       <div class="grid gap-3 sm:grid-cols-2">
         ${detailField("Package", app.package_name, true)}
         ${detailField("Library", app.lib_name, true)}
-        ${detailField("Status", app.status)}
-        ${detailField("Updated", fmt(app.updated_at))}
       </div>
-      <div>
-        <p class="label">Endpoint</p>
-        <a class="break-all text-sm text-sky-600 hover:text-sky-700" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">${esc(app.url)}</a>
+      <div class="rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+        <p class="detail-label">Endpoint</p>
+        <a class="mt-1 block break-all text-sm font-medium text-emerald-700 hover:text-emerald-800" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">${esc(app.url)}</a>
       </div>
     </div>`,
-    footer: `<button class="btn-ghost" data-action="close-modal">Close</button>`,
+    footer: `<button class="btn-secondary" data-action="close-modal">Close</button>`,
   });
 }
 
 function detailField(label, value, mono = false) {
-  return `<div class="rounded-xl border border-slate-200/80 bg-white/70 p-3">
-    <p class="text-[11px] uppercase tracking-wider text-slate-500">${esc(label)}</p>
-    <p class="mt-1 break-all text-sm ${mono ? "font-mono" : ""} text-slate-700">${esc(value)}</p>
+  return `<div class="detail-field">
+    <p class="detail-label">${esc(label)}</p>
+    <p class="detail-value ${mono ? "font-mono" : ""}">${esc(value)}</p>
   </div>`;
 }
 
@@ -749,86 +824,106 @@ async function loadKeys() {
     const active = data.active_count || 0;
     const full = active >= max;
     const items = data.items || [];
-    target.innerHTML = `<div class="grid gap-6 xl:grid-cols-3">
-      <div class="card min-w-0 overflow-hidden xl:col-span-2">
-        <div class="flex flex-col gap-3 border-b border-slate-200/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 class="text-sm font-semibold text-slate-900">Your keys</h2>
-            <p class="text-xs text-slate-500">${active} of ${max} active · only the prefix is stored for display</p>
+    const pct = Math.min(100, Math.round((active / Math.max(1, max)) * 100));
+    target.innerHTML = `<div class="space-y-5">
+      <section class="surface p-5">
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
+            <span class="eyebrow">Key access</span>
+            <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-950">${active} of ${max} active</h2>
+            <p class="mt-1 text-xs text-slate-500">Only the prefix is stored for display. Full keys are shown once.</p>
           </div>
-          <button class="btn-primary btn-sm w-full sm:w-auto" data-action="keys-generate" ${full ? "disabled" : ""}>${icon("plus", "h-4 w-4")} Generate key</button>
+          <button class="btn-primary w-full sm:w-auto" data-action="keys-generate" ${full ? "disabled" : ""}>${icon("plus", "h-4 w-4")} Generate key</button>
         </div>
-        ${
-          items.length
-            ? `<div class="hidden overflow-x-auto md:block"><table class="data-table">
-                <thead><tr><th>Key prefix</th><th>Status</th><th>Created</th><th>Last used</th><th class="text-right">Action</th></tr></thead>
-                <tbody>${items
+        <div class="mt-4 progress-track"><div class="progress-fill" style="width:${Math.max(4, pct)}%"></div></div>
+      </section>
+
+      <div class="grid gap-5 xl:grid-cols-3">
+        <section class="surface min-w-0 overflow-hidden xl:col-span-2">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Your keys</h2>
+              <p class="section-sub">${active} active · ${Math.max(0, max - active)} slot${max - active === 1 ? "" : "s"} remaining</p>
+            </div>
+            <span class="text-slate-400">${icon("key", "h-4 w-4")}</span>
+          </div>
+          ${
+            items.length
+              ? `<div class="hidden table-wrap md:block"><table class="data-table">
+                  <thead><tr><th>Key prefix</th><th>Status</th><th>Created</th><th>Last used</th><th class="text-right">Action</th></tr></thead>
+                  <tbody>${items
+                    .map(
+                      (item) => `<tr>
+                        <td class="font-mono text-xs font-semibold text-slate-800">${esc(item.key_prefix)}…</td>
+                        <td>${statusBadge(item.status)}</td>
+                        <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmt(item.created_at))}</td>
+                        <td class="whitespace-nowrap text-xs text-slate-500">${esc(item.last_used_at ? fmt(item.last_used_at) : "Never")}</td>
+                        <td>
+                          <div class="flex justify-end">
+                            ${
+                              item.status === "active"
+                                ? `<button class="btn-secondary btn-sm text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke</button>`
+                                : `<span class="text-xs text-slate-400">${esc(item.revoked_at ? fmt(item.revoked_at) : "—")}</span>`
+                            }
+                          </div>
+                        </td>
+                      </tr>`,
+                    )
+                    .join("")}</tbody>
+                </table></div>
+                <div class="divide-y divide-slate-100 md:hidden">${items
                   .map(
-                    (item) => `<tr>
-                      <td class="font-mono text-xs text-slate-700">${esc(item.key_prefix)}…</td>
-                      <td>${statusBadge(item.status)}</td>
-                      <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmt(item.created_at))}</td>
-                      <td class="whitespace-nowrap text-xs text-slate-500">${esc(item.last_used_at ? fmt(item.last_used_at) : "Never")}</td>
-                      <td>
-                        <div class="flex justify-end">
-                          ${
-                            item.status === "active"
-                              ? `<button class="btn-ghost btn-sm text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke</button>`
-                              : `<span class="text-xs text-slate-400">${esc(item.revoked_at ? fmt(item.revoked_at) : "—")}</span>`
-                          }
+                    (item) => `<article class="key-mobile-item p-4">
+                      <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                          <p class="meta-label">Key prefix</p>
+                          <p class="mt-1 truncate font-mono text-sm font-semibold text-slate-950">${esc(item.key_prefix)}…</p>
                         </div>
-                      </td>
-                    </tr>`,
+                        ${statusBadge(item.status)}
+                      </div>
+                      <dl class="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
+                        <div>
+                          <dt class="meta-label">Created</dt>
+                          <dd class="mt-1 text-xs text-slate-600">${esc(fmtShort(item.created_at))}</dd>
+                        </div>
+                        <div>
+                          <dt class="meta-label">Last used</dt>
+                          <dd class="mt-1 text-xs text-slate-600">${esc(item.last_used_at ? fmtShort(item.last_used_at) : "Never")}</dd>
+                        </div>
+                      </dl>
+                      <div class="mt-3">
+                        ${
+                          item.status === "active"
+                            ? `<button class="btn-secondary btn-sm w-full text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke key</button>`
+                            : `<p class="text-center text-[11px] text-slate-400">${esc(item.revoked_at ? `Revoked ${fmtShort(item.revoked_at)}` : "Revoked")}</p>`
+                        }
+                      </div>
+                    </article>`,
                   )
-                  .join("")}</tbody>
-              </table></div>
-              <div class="divide-y divide-slate-100 md:hidden">${items
-                .map(
-                  (item) => `<div class="key-mobile-item p-4">
-                    <div class="flex items-start justify-between gap-3">
-                      <div class="min-w-0">
-                        <p class="truncate font-mono text-sm font-semibold text-slate-900">${esc(item.key_prefix)}…</p>
-                        <div class="mt-2">${statusBadge(item.status)}</div>
-                      </div>
-                      ${
-                        item.status === "active"
-                          ? `<button class="btn-ghost btn-sm shrink-0 text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke</button>`
-                          : `<span class="shrink-0 text-[11px] text-slate-400">${esc(item.revoked_at ? `Revoked ${fmtShort(item.revoked_at)}` : "Revoked")}</span>`
-                      }
-                    </div>
-                    <dl class="mt-3 grid grid-cols-2 gap-3 text-[11px]">
-                      <div>
-                        <dt class="text-slate-400">Created</dt>
-                        <dd class="mt-0.5 text-slate-600">${esc(fmtShort(item.created_at))}</dd>
-                      </div>
-                      <div>
-                        <dt class="text-slate-400">Last used</dt>
-                        <dd class="mt-0.5 text-slate-600">${esc(item.last_used_at ? fmtShort(item.last_used_at) : "Never")}</dd>
-                      </div>
-                    </dl>
-                  </div>`,
-                )
-                .join("")}</div>`
-            : emptyState("key", "No keys yet", "Generate a key to authenticate native resolve requests.")
-        }
-      </div>
-      <div class="space-y-6">
-        <div class="card p-5">
-          <h2 class="text-sm font-semibold text-slate-900">Key safety</h2>
-          <ul class="mt-3 space-y-2 text-xs text-slate-500">
-            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} The full key is shown only once.</li>
-            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Maximum ${max} active keys per account.</li>
-            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Revocation takes effect immediately.</li>
-            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Never embed keys in public builds.</li>
-          </ul>
-        </div>
-        <div class="card p-5">
-          <h2 class="text-sm font-semibold text-slate-900">Resolve example</h2>
-          <pre class="code-block mt-3">POST ${esc(location.origin)}/api/v1/resolve/ARC-…
+                  .join("")}</div>`
+              : emptyState("key", "No keys yet", "Generate a key to authenticate native resolve requests.")
+          }
+        </section>
+
+        <aside class="space-y-5">
+          <section class="surface p-5">
+            <h2 class="section-title">Key safety</h2>
+            <ul class="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-500">
+              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} The full key is shown only once.</li>
+              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Maximum ${max} active keys per account.</li>
+              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Revocation takes effect immediately.</li>
+              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Never embed keys in public builds.</li>
+            </ul>
+          </section>
+          <section class="surface p-5">
+            <h2 class="section-title">Resolve example</h2>
+            <p class="section-sub">Send the key and package to the API.</p>
+            <pre class="code-block mt-3">POST ${esc(location.origin)}/api/v1/resolve
 Content-Type: application/json
 
-{"pkg":"com.example.game"}</pre>
-        </div>
+{"key":"ARC-…","pkg":"com.example.game"}</pre>
+          </section>
+        </aside>
       </div>
     </div>`;
   } catch (error) {
@@ -842,11 +937,15 @@ async function generateKey() {
     openModal({
       title: "Your new key",
       body: `<div class="space-y-4">
-        <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700">${icon("alert", "mr-1 inline h-4 w-4")} Copy this key now. It cannot be shown again.</div>
+        <div class="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-800">
+          ${icon("alert", "h-4 w-4 shrink-0")}
+          <p>Copy this key now. It cannot be shown again.</p>
+        </div>
         <div class="key-box" id="new-key-box">${esc(data.key.key)}</div>
         <button class="btn-primary w-full" data-action="copy-text" data-copy="${esc(data.key.key)}">${icon("copy", "h-4 w-4")} Copy key</button>
+        <p class="text-center text-[11px] leading-relaxed text-slate-400">Paste this key into the native client configuration.</p>
       </div>`,
-      footer: `<button class="btn-ghost" data-action="close-modal">Done</button>`,
+      footer: `<button class="btn-secondary" data-action="close-modal">Done</button>`,
     });
     loadKeys();
   } catch (error) {
@@ -855,10 +954,11 @@ async function generateKey() {
 }
 
 function renderSettings() {
-  layout("settings", "Settings", "Account details and password security", `<div class="grid gap-6 xl:grid-cols-3">
-    <div class="card p-6 xl:col-span-2">
-      <h2 class="text-sm font-semibold text-slate-900">Change password</h2>
-      <p class="mt-1 text-xs text-slate-500">Updating your password signs out every other session.</p>
+  layout("settings", "Settings", "Account details and password security", `<div class="grid gap-5 xl:grid-cols-3">
+    <section class="surface p-5 sm:p-6 xl:col-span-2">
+      <span class="eyebrow">Security</span>
+      <h2 class="mt-1 text-xl font-semibold tracking-tight text-slate-950">Change password</h2>
+      <p class="mt-1 text-sm leading-relaxed text-slate-500">Updating your password signs out every other session.</p>
       <form id="password-form" class="mt-5 max-w-md space-y-4" novalidate>
         <label class="block">
           <span class="label">Current password</span>
@@ -868,8 +968,8 @@ function renderSettings() {
           <span class="label">New password</span>
           <input class="input" id="new-password" name="new_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" />
           <div class="mt-2 flex items-center gap-2">
-            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200/70"><div id="password-bar" class="h-full w-0 rounded-full bg-emerald-500 transition-all"></div></div>
-            <span id="password-label" class="w-16 text-right text-[11px] text-slate-500">Strength</span>
+            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div id="password-bar" class="h-full w-0 rounded-full bg-emerald-500 transition-all"></div></div>
+            <span id="password-label" class="w-16 text-right text-[11px] font-medium text-slate-500">Strength</span>
           </div>
           <span class="hint">At least 8 characters with a letter and a number.</span>
         </label>
@@ -877,24 +977,25 @@ function renderSettings() {
           <span class="label">Confirm new password</span>
           <input class="input" name="confirm_password" type="password" autocomplete="new-password" required maxlength="128" />
         </label>
-        <button class="btn-primary" type="submit">Update password</button>
+        <button class="btn-primary w-full sm:w-auto" type="submit">Update password</button>
       </form>
-    </div>
-    <div class="space-y-6">
-      <div class="card p-5">
-        <h2 class="text-sm font-semibold text-slate-900">Account</h2>
-        <div class="mt-3 space-y-2 text-sm">
-          <div class="flex items-center justify-between"><span class="text-slate-500">Username</span><span class="font-medium text-slate-700">${esc(state.user.username)}</span></div>
-          <div class="flex items-center justify-between"><span class="text-slate-500">Role</span>${roleBadge(state.user.role)}</div>
-          <div class="flex items-center justify-between"><span class="text-slate-500">Created</span><span class="text-slate-400">${esc(fmtShort(state.user.created_at))}</span></div>
+    </section>
+
+    <aside class="space-y-5">
+      <section class="surface p-5">
+        <h2 class="section-title">Account</h2>
+        <div class="mt-3 space-y-3 text-sm">
+          <div class="flex items-center justify-between gap-3"><span class="text-slate-500">Username</span><span class="truncate font-semibold text-slate-800">${esc(state.user.username)}</span></div>
+          <div class="flex items-center justify-between gap-3"><span class="text-slate-500">Role</span>${roleBadge(state.user.role)}</div>
+          <div class="flex items-center justify-between gap-3"><span class="text-slate-500">Created</span><span class="text-xs text-slate-500">${esc(fmtShort(state.user.created_at))}</span></div>
         </div>
-      </div>
-      <div class="card p-5">
-        <h2 class="text-sm font-semibold text-slate-900">Session</h2>
-        <p class="mt-1 text-xs text-slate-500">Sign out of this browser. Other sessions remain active.</p>
-        <button class="btn-ghost mt-4 w-full text-rose-600" data-action="logout">${icon("logout", "h-4 w-4")} Sign out</button>
-      </div>
-    </div>
+      </section>
+      <section class="surface p-5">
+        <h2 class="section-title">Session</h2>
+        <p class="mt-1 text-xs leading-relaxed text-slate-500">Sign out of this browser. Other sessions remain active.</p>
+        <button class="btn-secondary mt-4 w-full text-rose-600" data-action="logout">${icon("logout", "h-4 w-4")} Sign out</button>
+      </section>
+    </aside>
   </div>`);
 
   const input = $("#new-password");
@@ -924,12 +1025,12 @@ function updatePasswordMeter(value) {
 
 function renderProfessorUsers() {
   layout("p-users", "User accounts", "Inspect accounts, referral usage and key status", `
-    <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="relative w-full sm:max-w-md">
-        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">${icon("search", "h-4 w-4")}</span>
-        <input id="user-search" class="input pl-9" placeholder="Search by username" value="${esc(cache.users.q)}" autocomplete="off" />
+    <div class="toolbar">
+      <div class="search-wrap">
+        <span class="search-icon">${icon("search", "h-4 w-4")}</span>
+        <input id="user-search" class="search-input" placeholder="Search by username" value="${esc(cache.users.q)}" autocomplete="off" />
       </div>
-      <span class="text-xs text-slate-500">${cache.users.total} accounts</span>
+      <span id="users-count" class="text-xs font-medium text-slate-500">${cache.users.total} accounts</span>
     </div>
     <div id="users-area"></div>
   `);
@@ -951,7 +1052,7 @@ function renderProfessorUsers() {
 async function loadUsers() {
   const target = $("#users-area");
   if (!target) return;
-  target.innerHTML = `<div class="card">${loadingRows(6)}</div>`;
+  target.innerHTML = `<div class="surface">${loadingRows(6)}</div>`;
   const query = cache.users.q;
   const page = cache.users.page;
   try {
@@ -961,22 +1062,29 @@ async function loadUsers() {
     if (!document.body.contains(target) || query !== cache.users.q || page !== cache.users.page) return;
     cache.users.items = data.items || [];
     cache.users.total = data.total || 0;
+    const count = $("#users-count");
+    if (count) count.textContent = `${cache.users.total} account${cache.users.total === 1 ? "" : "s"}`;
     const items = data.items || [];
-    target.innerHTML = `<div class="card overflow-hidden">
+    target.innerHTML = `<div class="surface overflow-hidden">
       ${
         items.length
-          ? `<div class="overflow-x-auto"><table class="data-table">
+          ? `<div class="hidden table-wrap md:block"><table class="data-table">
               <thead><tr><th>Account</th><th>Status</th><th>Apps</th><th>Keys</th><th>Referral</th><th>Joined</th><th class="text-right">Actions</th></tr></thead>
               <tbody>${items
                 .map(
                   (user) => `<tr>
                     <td>
-                      <p class="font-medium text-slate-900">${esc(user.username)}</p>
-                      <p class="text-[11px] text-slate-500">${esc(user.role)}</p>
+                      <div class="flex items-center gap-3">
+                        <span class="avatar h-9 w-9">${esc(initials(user.username))}</span>
+                        <div class="min-w-0">
+                          <p class="font-semibold text-slate-950">${esc(user.username)}</p>
+                          <p class="text-[11px] capitalize text-slate-500">${esc(user.role)}</p>
+                        </div>
+                      </div>
                     </td>
                     <td>${statusBadge(user.status)}</td>
-                    <td class="text-slate-400">${user.app_count}</td>
-                    <td><span class="text-emerald-700">${user.active_keys}</span><span class="text-slate-400"> / </span><span class="text-slate-500">${user.revoked_keys}</span></td>
+                    <td class="text-slate-500">${user.app_count}</td>
+                    <td><span class="font-medium text-emerald-700">${user.active_keys}</span><span class="text-slate-300"> / </span><span class="text-slate-500">${user.revoked_keys}</span></td>
                     <td class="font-mono text-[11px] text-slate-500">${esc(user.referral_code || "—")}</td>
                     <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmtShort(user.created_at))}</td>
                     <td>
@@ -999,7 +1107,42 @@ async function loadUsers() {
                   </tr>`,
                 )
                 .join("")}</tbody>
-            </table></div>`
+            </table></div>
+            <div class="divide-y divide-slate-100 md:hidden">${items
+              .map(
+                (user) => `<article class="user-mobile-item p-4">
+                  <div class="flex items-start gap-3">
+                    <span class="avatar">${esc(initials(user.username))}</span>
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-sm font-semibold text-slate-950">${esc(user.username)}</p>
+                      <p class="mt-0.5 text-[11px] capitalize text-slate-500">${esc(user.role)} · joined ${esc(fmtShort(user.created_at))}</p>
+                    </div>
+                    ${statusBadge(user.status)}
+                  </div>
+                  <dl class="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center">
+                    <div><dt class="meta-label">Apps</dt><dd class="mt-1 text-sm font-semibold text-slate-800">${user.app_count}</dd></div>
+                    <div><dt class="meta-label">Active keys</dt><dd class="mt-1 text-sm font-semibold text-emerald-700">${user.active_keys}</dd></div>
+                    <div><dt class="meta-label">Revoked</dt><dd class="mt-1 text-sm font-semibold text-slate-600">${user.revoked_keys}</dd></div>
+                  </dl>
+                  <p class="mt-3 truncate font-mono text-[11px] text-slate-500">${esc(user.referral_code || "No referral code")}</p>
+                  <div class="mt-3 grid grid-cols-[1fr_auto_auto] gap-2">
+                    <button class="btn-secondary btn-sm" data-action="user-detail" data-id="${user.id}">${icon("eye", "h-3.5 w-3.5")} View account</button>
+                    ${
+                      user.role === "professor"
+                        ? `<span></span>`
+                        : user.status === "active"
+                          ? `<button class="btn-secondary btn-sm text-rose-600" data-action="user-suspend" data-id="${user.id}" data-username="${esc(user.username)}">Suspend</button>`
+                          : `<button class="btn-secondary btn-sm text-emerald-700" data-action="user-reactivate" data-id="${user.id}" data-username="${esc(user.username)}">Reactivate</button>`
+                    }
+                    ${
+                      user.role === "professor" || !user.active_keys
+                        ? `<span></span>`
+                        : `<button class="icon-btn icon-btn-danger" data-action="user-revoke-keys" data-id="${user.id}" data-username="${esc(user.username)}" aria-label="Revoke active keys">${icon("key", "h-4 w-4")}</button>`
+                    }
+                  </div>
+                </article>`,
+              )
+              .join("")}</div>`
           : emptyState("users", "No accounts found", "Try a different username search.")
       }
       ${pager(data.total || 0, data.page || 1, data.limit || 20, "users-page")}
@@ -1027,63 +1170,84 @@ async function openUserDetails(id) {
     const keys = detail.keys || [];
     const events = audit.items || [];
     body.innerHTML = `<div class="space-y-5">
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        ${detailField("Username", user.username)}
-        ${detailField("Status", user.status)}
-        ${detailField("Role", user.role)}
-        ${detailField("Joined", fmtShort(user.created_at))}
-        ${detailField("Referral", user.referral_code || "—", true)}
+      <div class="flex items-center gap-3">
+        <span class="avatar h-12 w-12 text-sm">${esc(initials(user.username))}</span>
+        <div class="min-w-0">
+          <p class="truncate text-lg font-semibold tracking-tight text-slate-950">${esc(user.username)}</p>
+          <p class="mt-0.5 text-xs capitalize text-slate-500">${esc(user.role)} · joined ${esc(fmtShort(user.created_at))}</p>
+        </div>
+        <div class="ml-auto">${statusBadge(user.status)}</div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         ${detailField("Applications", String(user.app_count))}
         ${detailField("Active keys", String(user.active_keys))}
         ${detailField("Revoked keys", String(user.revoked_keys))}
+        ${detailField("Referral", user.referral_code || "—", true)}
       </div>
-      <div>
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Applications</h3>
+
+      <section class="surface-soft overflow-hidden">
+        <div class="section-head">
+          <h3 class="section-title">Applications</h3>
+          <span class="badge badge-slate">${apps.length}</span>
+        </div>
         ${
           apps.length
-            ? `<div class="divide-y divide-slate-200/70 rounded-xl border border-slate-200/80">${apps
+            ? `<div class="divide-y divide-slate-100">${apps
                 .map(
-                  (app) => `<div class="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span class="flex-1 text-sm text-slate-700">${esc(app.app_name || app.package_name)}</span>
-                    <span class="font-mono text-[11px] text-slate-500">${esc(app.package_name)}</span>
+                  (app) => `<div class="flex items-start gap-3 p-4">
+                    <span class="stat-icon">${icon("package", "h-4 w-4")}</span>
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-sm font-medium text-slate-800">${esc(app.app_name || app.package_name)}</p>
+                      <p class="mt-0.5 break-all font-mono text-[11px] text-slate-500">${esc(app.package_name)}</p>
+                    </div>
                     ${statusBadge(app.status)}
                   </div>`,
                 )
                 .join("")}</div>`
-            : `<p class="text-xs text-slate-500">No applications registered.</p>`
+            : `<p class="px-4 py-5 text-xs text-slate-500">No applications registered.</p>`
         }
-      </div>
-      <div>
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Keys</h3>
+      </section>
+
+      <section class="surface-soft overflow-hidden">
+        <div class="section-head">
+          <h3 class="section-title">Keys</h3>
+          <span class="badge badge-slate">${keys.length}</span>
+        </div>
         ${
           keys.length
-            ? `<div class="divide-y divide-slate-200/70 rounded-xl border border-slate-200/80">${keys
+            ? `<div class="divide-y divide-slate-100">${keys
                 .map(
-                  (item) => `<div class="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span class="flex-1 font-mono text-xs text-slate-400">${esc(item.key_prefix)}…</span>
-                    <span class="text-[11px] text-slate-500">${esc(item.last_used_at ? `Used ${fmt(item.last_used_at)}` : "Never used")}</span>
+                  (item) => `<div class="flex flex-wrap items-center gap-2 p-4">
+                    <span class="min-w-0 flex-1 break-all font-mono text-xs text-slate-600">${esc(item.key_prefix)}…</span>
+                    <span class="text-[11px] text-slate-500">${esc(item.last_used_at ? `Used ${fmtShort(item.last_used_at)}` : "Never used")}</span>
                     ${statusBadge(item.status)}
                   </div>`,
                 )
                 .join("")}</div>`
-            : `<p class="text-xs text-slate-500">No keys generated.</p>`
+            : `<p class="px-4 py-5 text-xs text-slate-500">No keys generated.</p>`
         }
-      </div>
-      <div>
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Recent activity</h3>
+      </section>
+
+      <section class="surface-soft overflow-hidden">
+        <div class="section-head">
+          <h3 class="section-title">Recent activity</h3>
+          <span class="text-slate-400">${icon("clock", "h-4 w-4")}</span>
+        </div>
         ${
           events.length
-            ? `<div class="divide-y divide-slate-200/70 rounded-xl border border-slate-200/80">${events
+            ? `<div class="divide-y divide-slate-100">${events
                 .map(
-                  (event) => `<div class="flex items-center gap-3 px-3 py-2">
-                    <span class="flex-1 text-xs text-slate-400">${esc(activityLabel(event.action))}</span>
-                    <span class="text-[11px] text-slate-500">${esc(fmt(event.created_at))}</span>
+                  (event) => `<div class="flex items-center gap-3 px-4 py-3">
+                    <span class="activity-icon h-8 w-8">${icon(activityIcon(event.action), "h-3.5 w-3.5")}</span>
+                    <span class="min-w-0 flex-1 text-xs text-slate-600">${esc(activityLabel(event.action))}</span>
+                    <span class="shrink-0 text-[11px] text-slate-400">${esc(fmtShort(event.created_at))}</span>
                   </div>`,
                 )
                 .join("")}</div>`
-            : `<p class="text-xs text-slate-500">No recorded activity.</p>`
+            : `<p class="px-4 py-5 text-xs text-slate-500">No recorded activity.</p>`
         }
-      </div>
+      </section>
     </div>`;
   } catch (error) {
     const body = $("#user-detail-body");
@@ -1093,37 +1257,42 @@ async function openUserDetails(id) {
 
 function renderReferrals() {
   layout("p-referrals", "Referral codes", "Control who can register and how many accounts they create", `
-    <div class="grid gap-6 xl:grid-cols-3">
-      <div class="card overflow-hidden xl:col-span-2">
-        <div class="flex flex-col gap-3 border-b border-slate-200/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <div class="toolbar">
+      <div class="min-w-0">
+        <p class="eyebrow">Registration access</p>
+        <p class="mt-1 text-sm text-slate-500">Create invite codes and track how many accounts they unlock.</p>
+      </div>
+      <button class="btn-primary w-full sm:w-auto" data-action="referral-create">${icon("plus", "h-4 w-4")} New referral</button>
+    </div>
+    <div class="grid gap-5 xl:grid-cols-3">
+      <section class="surface overflow-hidden xl:col-span-2">
+        <div class="section-head">
           <div>
-            <h2 class="text-sm font-semibold text-slate-900">All referral codes</h2>
-            <p class="text-xs text-slate-500">Usage is counted when an account is created</p>
+            <h2 class="section-title">All referral codes</h2>
+            <p class="section-sub">Usage is counted when an account is created</p>
           </div>
-          <button class="btn-ghost btn-sm hidden" id="clear-default-btn" data-action="referral-clear-default">Clear default</button>
+          <button class="btn-secondary btn-sm hidden" id="clear-default-btn" data-action="referral-clear-default">Clear default</button>
         </div>
-        <div id="referrals-area"></div>
-      </div>
-      <div class="card h-fit p-5">
-        <h2 class="text-sm font-semibold text-slate-900">Create referral</h2>
-        <p class="mt-1 text-xs text-slate-500">The code is generated automatically.</p>
-        <form id="referral-form" class="mt-4 space-y-4" novalidate>
-          <label class="block">
-            <span class="label">Description <span class="text-slate-400">(optional)</span></span>
-            <input class="input" name="description" maxlength="200" placeholder="Batch 2026" />
-          </label>
-          <label class="block">
-            <span class="label">Account limit</span>
-            <input class="input" name="account_limit" type="number" min="1" max="100000" value="10" required />
-            <span class="hint">Maximum accounts that can register with this code.</span>
-          </label>
-          <label class="block">
-            <span class="label">Expiry <span class="text-slate-400">(optional)</span></span>
-            <input class="input" name="expires_at" type="datetime-local" />
-          </label>
-          <button class="btn-primary w-full" type="submit">${icon("plus", "h-4 w-4")} Create referral</button>
-        </form>
-      </div>
+        <div id="referrals-area">${loadingRows(4)}</div>
+      </section>
+
+      <aside class="space-y-5">
+        <section class="surface p-5">
+          <span class="eyebrow">How it works</span>
+          <h2 class="mt-1 text-lg font-semibold tracking-tight text-slate-950">Invite-only access</h2>
+          <ul class="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-500">
+            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Every new account needs a valid code.</li>
+            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Limits apply to successful registrations only.</li>
+            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Revoking a code never affects existing accounts.</li>
+            <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} One code can be the public default.</li>
+          </ul>
+        </section>
+        <section class="surface p-5">
+          <h2 class="section-title">Default code</h2>
+          <p class="mt-1 text-xs leading-relaxed text-slate-500">The default code is pre-filled on the registration page for new visitors.</p>
+          <p class="mt-3 rounded-xl bg-slate-50 px-3 py-2.5 text-[11px] leading-relaxed text-slate-500">Use “Set default” on any usable, non-default code.</p>
+        </section>
+      </aside>
     </div>
   `);
   loadReferrals();
@@ -1145,14 +1314,14 @@ async function loadReferrals() {
       clearButton.classList.toggle("hidden", !items.some((item) => item.is_default));
     }
     target.innerHTML = items.length
-      ? `${items
+      ? `<div class="divide-y divide-slate-100">${items
           .map((item) => {
             const pct = Math.min(100, Math.round((item.registrations_used / Math.max(1, item.account_limit)) * 100));
-            return `<div class="border-b border-slate-200/60 p-4 last:border-0">
-              <div class="flex flex-wrap items-start justify-between gap-3">
+            return `<article class="referral-card">
+              <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
-                    <button class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-100/80 px-2 py-1 font-mono text-sm font-semibold tracking-wide text-emerald-700 hover:border-emerald-300" data-action="copy-text" data-copy="${esc(item.code)}" title="Copy code">
+                    <button class="referral-code" data-action="copy-text" data-copy="${esc(item.code)}" title="Copy code">
                       ${esc(item.code)}${icon("copy", "h-3.5 w-3.5")}
                     </button>
                     ${statusBadge(item.status)}
@@ -1161,44 +1330,70 @@ async function loadReferrals() {
                   </div>
                   <p class="mt-1.5 text-xs text-slate-500">${esc(item.description || "No description")}</p>
                 </div>
-                <div class="text-right">
-                  <p class="text-sm font-semibold text-slate-700">${item.registrations_used} / ${item.account_limit}</p>
+                <div class="shrink-0 text-right">
+                  <p class="text-sm font-semibold text-slate-800">${item.registrations_used} / ${item.account_limit}</p>
                   <p class="text-[11px] text-slate-500">${item.remaining} remaining</p>
                 </div>
               </div>
-              <div class="mt-3 flex flex-wrap items-center gap-3">
-                <div class="h-1.5 w-32 overflow-hidden rounded-full bg-slate-200/70"><div class="h-full rounded-full ${pct >= 100 ? "bg-rose-500" : "bg-emerald-500"}" style="width:${Math.max(3, pct)}%"></div></div>
-                <span class="text-[11px] text-slate-500">${item.expires_at ? `Expires ${fmtShort(item.expires_at)}` : "No expiry"}</span>
-                <span class="text-[11px] text-slate-400">Created ${fmtShort(item.created_at)}</span>
+              <div class="mt-3">
+                <div class="progress-track"><div class="progress-fill ${pct >= 100 ? "bg-rose-500" : ""}" style="width:${Math.max(3, pct)}%"></div></div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                  <span>${item.expires_at ? `Expires ${fmtShort(item.expires_at)}` : "No expiry"}</span>
+                  <span class="text-slate-400">Created ${fmtShort(item.created_at)}</span>
+                </div>
               </div>
-              <div class="mt-3 flex flex-wrap gap-1.5">
+              <div class="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                 ${
                   item.usable && !item.is_default
-                    ? `<button class="btn-ghost btn-sm" data-action="referral-default" data-id="${item.id}">${icon("star", "h-3.5 w-3.5")} Set default</button>`
+                    ? `<button class="btn-secondary btn-sm" data-action="referral-default" data-id="${item.id}">${icon("star", "h-3.5 w-3.5")} Set default</button>`
                     : ""
                 }
                 ${
                   item.status === "disabled"
-                    ? `<button class="btn-ghost btn-sm" data-action="referral-enable" data-id="${item.id}">Enable</button>`
+                    ? `<button class="btn-secondary btn-sm" data-action="referral-enable" data-id="${item.id}">Enable</button>`
                     : item.status === "active"
-                      ? `<button class="btn-ghost btn-sm" data-action="referral-disable" data-id="${item.id}">Disable</button>`
+                      ? `<button class="btn-secondary btn-sm" data-action="referral-disable" data-id="${item.id}">Disable</button>`
                       : ""
                 }
-                <button class="btn-ghost btn-sm" data-action="referral-edit" data-id="${item.id}">Edit</button>
-                <button class="btn-ghost btn-sm" data-action="referral-users" data-id="${item.id}" data-code="${esc(item.code)}">Accounts</button>
+                <button class="btn-secondary btn-sm" data-action="referral-edit" data-id="${item.id}">${icon("edit", "h-3.5 w-3.5")} Edit</button>
+                <button class="btn-secondary btn-sm" data-action="referral-users" data-id="${item.id}" data-code="${esc(item.code)}">${icon("users", "h-3.5 w-3.5")} Accounts</button>
                 ${
                   item.status !== "revoked"
-                    ? `<button class="btn-ghost btn-sm text-rose-600" data-action="referral-revoke" data-id="${item.id}" data-code="${esc(item.code)}">Revoke</button>`
+                    ? `<button class="btn-secondary btn-sm text-rose-600" data-action="referral-revoke" data-id="${item.id}" data-code="${esc(item.code)}">Revoke</button>`
                     : ""
                 }
               </div>
-            </div>`;
+            </article>`;
           })
-          .join("")}${pager(data.total || 0, data.page || 1, data.limit || 20, "referrals-page")}`
+          .join("")}</div>${pager(data.total || 0, data.page || 1, data.limit || 20, "referrals-page")}`
       : emptyState("ticket", "No referral codes", "Create a code to allow new registrations.");
   } catch (error) {
     if (document.body.contains(target)) target.innerHTML = errorPanel(error.message);
   }
+}
+
+function openReferralCreate() {
+  openModal({
+    title: "Create referral",
+    body: `<form id="referral-form" class="space-y-4" novalidate>
+      <label class="block">
+        <span class="label">Description <span class="normal-case tracking-normal text-slate-400">(optional)</span></span>
+        <input class="input" name="description" maxlength="200" placeholder="Batch 2026" />
+      </label>
+      <label class="block">
+        <span class="label">Account limit</span>
+        <input class="input" name="account_limit" type="number" min="1" max="100000" value="10" required />
+        <span class="hint">Maximum accounts that can register with this code.</span>
+      </label>
+      <label class="block">
+        <span class="label">Expiry <span class="normal-case tracking-normal text-slate-400">(optional)</span></span>
+        <input class="input" name="expires_at" type="datetime-local" />
+        <span class="hint">Leave blank for a code that never expires.</span>
+      </label>
+    </form>`,
+    footer: `<button class="btn-secondary" type="button" data-action="close-modal">Cancel</button>
+      <button class="btn-primary" type="submit" form="referral-form">${icon("plus", "h-4 w-4")} Create referral</button>`,
+  });
 }
 
 function openReferralEdit(referral) {
@@ -1219,11 +1414,9 @@ function openReferralEdit(referral) {
         <span class="label">Expiry</span>
         <input class="input" name="expires_at" type="datetime-local" value="${toLocalInput(referral.expires_at)}" />
       </label>
-      <div class="flex justify-end gap-2 pt-2">
-        <button class="btn-ghost" type="button" data-action="close-modal">Cancel</button>
-        <button class="btn-primary" type="submit">Save changes</button>
-      </div>
     </form>`,
+    footer: `<button class="btn-secondary" type="button" data-action="close-modal">Cancel</button>
+      <button class="btn-primary" type="submit" form="referral-edit-form">Save changes</button>`,
   });
 }
 
@@ -1239,15 +1432,19 @@ async function openReferralUsers(id, code) {
     if (!body) return;
     const items = data.items || [];
     body.innerHTML = items.length
-      ? `<div class="overflow-x-auto rounded-xl border border-slate-200/80"><table class="data-table">
-          <thead><tr><th>Username</th><th>Status</th><th>Joined</th></tr></thead>
-          <tbody>${items
-            .map(
-              (user) => `<tr><td class="text-slate-700">${esc(user.username)}</td><td>${statusBadge(user.status)}</td><td class="text-xs text-slate-500">${esc(fmt(user.created_at))}</td></tr>`,
-            )
-            .join("")}</tbody>
-        </table></div>`
-      : `<p class="text-sm text-slate-500">No accounts have used this code yet.</p>`;
+      ? `<div class="space-y-2.5">${items
+          .map(
+            (user) => `<div class="user-mobile-item mobile-card flex items-center gap-3">
+              <span class="avatar">${esc(initials(user.username))}</span>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-semibold text-slate-950">${esc(user.username)}</p>
+                <p class="mt-0.5 text-[11px] text-slate-500">Joined ${esc(fmtShort(user.created_at))}</p>
+              </div>
+              ${statusBadge(user.status)}
+            </div>`,
+          )
+          .join("")}</div>`
+      : `<p class="py-6 text-center text-sm text-slate-500">No accounts have used this code yet.</p>`;
   } catch (error) {
     const body = $("#referral-users-body");
     if (body) body.innerHTML = errorPanel(error.message);
@@ -1270,20 +1467,27 @@ function fromLocalInput(value) {
 }
 
 let modalResolve = null;
+let modalTitleSeq = 0;
 
 function openModal({ title, body, footer = "", wide = false }) {
   const root = $("#modal-root");
-  root.innerHTML = `<div class="modal-backdrop" data-action="close-modal"></div>
-    <div class="modal-panel ${wide ? "max-w-4xl" : "max-w-lg"}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-      <div class="mb-4 flex items-start justify-between gap-4">
-        <h2 class="text-lg font-semibold text-slate-900">${esc(title)}</h2>
+  if (!root) return;
+  const titleId = `sheet-title-${++modalTitleSeq}`;
+  root.innerHTML = `<div class="sheet-backdrop" data-action="close-modal"></div>
+    <div class="sheet-panel ${wide ? "sheet-wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div class="min-w-0">
+          <p class="eyebrow">ARC LIB</p>
+          <h2 id="${titleId}" class="sheet-title">${esc(title)}</h2>
+        </div>
         <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon("x", "h-4 w-4")}</button>
       </div>
-      <div>${body}</div>
-      ${footer ? `<div class="mt-6 flex justify-end gap-2">${footer}</div>` : ""}
+      <div class="sheet-body">${body}</div>
+      ${footer ? `<div class="sheet-footer">${footer}</div>` : ""}
     </div>`;
   document.body.classList.add("overflow-hidden");
-  const first = root.querySelector("input, select, textarea, button");
+  const first = root.querySelector('input:not([type="hidden"]), select, textarea') || root.querySelector(".sheet-footer button, .sheet-body button");
   if (first) setTimeout(() => first.focus(), 30);
 }
 
@@ -1302,14 +1506,29 @@ function confirmModal({ title, message, confirmText = "Confirm", danger = true }
     modalResolve = resolve;
     openModal({
       title,
-      body: `<p class="text-sm leading-relaxed text-slate-400">${esc(message)}</p>`,
-      footer: `<button class="btn-ghost" data-action="confirm-no">Cancel</button>
+      body: `<p class="text-sm leading-relaxed text-slate-600">${esc(message)}</p>`,
+      footer: `<button class="btn-secondary" data-action="confirm-no">Cancel</button>
         <button class="${danger ? "btn-danger" : "btn-primary"}" data-action="confirm-yes">${esc(confirmText)}</button>`,
     });
   });
 }
 
+function openMoreMenu() {
+  const professor = state.user.role === "professor";
+  openModal({
+    title: "More",
+    body: `<div class="space-y-2">
+      ${professor ? `<a class="more-link" href="/professor/users" data-link><span class="stat-icon">${icon("users", "h-4 w-4")}</span><span class="flex-1">User accounts</span>${icon("arrow", "h-4 w-4 text-slate-400")}</a>
+      <a class="more-link" href="/professor/referrals" data-link><span class="stat-icon">${icon("ticket", "h-4 w-4")}</span><span class="flex-1">Referral codes</span>${icon("arrow", "h-4 w-4 text-slate-400")}</a>` : ""}
+      <a class="more-link" href="/settings" data-link><span class="stat-icon">${icon("settings", "h-4 w-4")}</span><span class="flex-1">Settings</span>${icon("arrow", "h-4 w-4 text-slate-400")}</a>
+      <button class="more-link w-full text-rose-600" data-action="logout"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">${icon("logout", "h-4 w-4")}</span><span class="flex-1 text-left">Sign out</span></button>
+    </div>`,
+    footer: `<button class="btn-secondary" data-action="close-modal">Close</button>`,
+  });
+}
+
 async function doLogout() {
+  if ($("#modal-root")?.innerHTML) closeModal(false);
   try {
     await api("/api/auth/logout", { method: "POST" });
   } catch {
@@ -1321,8 +1540,12 @@ async function doLogout() {
   toast("Signed out.", "ok");
 }
 
+function formSubmitButton(form) {
+  return form.querySelector('button[type="submit"]') || document.querySelector(`button[type="submit"][form="${form.id}"]`);
+}
+
 async function handleLogin(form) {
-  const button = form.querySelector('button[type="submit"]');
+  const button = formSubmitButton(form);
   setBusy(button, true);
   try {
     const data = new FormData(form);
@@ -1346,7 +1569,7 @@ async function handleLogin(form) {
 }
 
 async function handleRegister(form) {
-  const button = form.querySelector('button[type="submit"]');
+  const button = formSubmitButton(form);
   setBusy(button, true);
   try {
     const data = new FormData(form);
@@ -1371,7 +1594,7 @@ async function handleRegister(form) {
 }
 
 async function handleAppForm(form) {
-  const button = form.querySelector('button[type="submit"]');
+  const button = formSubmitButton(form);
   const data = new FormData(form);
   const id = String(data.get("id") || "");
   setBusy(button, true);
@@ -1396,7 +1619,7 @@ async function handleAppForm(form) {
 }
 
 async function handlePasswordForm(form) {
-  const button = form.querySelector('button[type="submit"]');
+  const button = formSubmitButton(form);
   const data = new FormData(form);
   const next = String(data.get("new_password") || "");
   if (next !== String(data.get("confirm_password") || "")) {
@@ -1423,7 +1646,7 @@ async function handlePasswordForm(form) {
 }
 
 async function handleReferralForm(form) {
-  const button = form.querySelector('button[type="submit"]');
+  const button = formSubmitButton(form);
   const data = new FormData(form);
   setBusy(button, true);
   try {
@@ -1437,6 +1660,7 @@ async function handleReferralForm(form) {
     });
     form.reset();
     form.querySelector('[name="account_limit"]').value = "10";
+    closeModal();
     toast(`Referral ${result.referral.code} created.`, "ok");
     cache.referrals.page = 1;
     loadReferrals();
@@ -1448,7 +1672,7 @@ async function handleReferralForm(form) {
 }
 
 async function handleReferralEditForm(form) {
-  const button = form.querySelector('button[type="submit"]');
+  const button = formSubmitButton(form);
   const data = new FormData(form);
   const id = String(data.get("id") || "");
   setBusy(button, true);
@@ -1492,6 +1716,7 @@ document.addEventListener("click", (event) => {
   const link = event.target.closest("a[data-link]");
   if (link && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
+    if ($("#modal-root")?.innerHTML) closeModal(false);
     navigate(link.getAttribute("href"));
     return;
   }
@@ -1518,6 +1743,12 @@ document.addEventListener("click", (event) => {
       break;
     case "copy-text":
       void copyText(el.dataset.copy || "");
+      break;
+    case "open-more":
+      openMoreMenu();
+      break;
+    case "referral-create":
+      openReferralCreate();
       break;
     case "app-add":
       openAppModal();
