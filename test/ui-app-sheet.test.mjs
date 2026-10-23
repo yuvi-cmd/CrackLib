@@ -41,6 +41,8 @@ test("app actions open sheets without desktop table dependencies", async () => {
   await waitFor(() => document.querySelector("#app-form"));
   assert.ok(document.querySelector(".sheet-panel #app-form"));
   assert.ok(document.querySelector('button[type="submit"][form="app-form"]'));
+  assert.match(document.querySelector("#app-form").textContent, /Target library/);
+  assert.match(document.querySelector("#app-form").textContent, /Replacement URL/);
   click(window, document, '#modal-root [data-action="close-modal"]');
   await waitFor(() => document.querySelector("#modal-root").innerHTML === "");
 

@@ -76,6 +76,9 @@ test("professor more menu and referral sheets open as mobile panels", async () =
   click(window, document, '[data-action="referral-create"]');
   await waitFor(() => document.querySelector("#referral-form"));
   assert.ok(document.querySelector(".sheet-panel #referral-form"));
+  assert.ok(document.querySelector('#referral-form [name="account_limit"]'));
+  assert.ok(document.querySelector('#referral-form [name="expires_at"]'));
+  assert.ok(document.querySelector('#referral-form [name="make_default"]'));
   click(window, document, '#modal-root [data-action="close-modal"]');
   await waitFor(() => document.querySelector("#modal-root").innerHTML === "");
 

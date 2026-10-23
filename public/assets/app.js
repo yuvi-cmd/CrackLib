@@ -643,7 +643,7 @@ function activityIcon(action) {
 }
 
 function renderApps() {
-  layout("apps", "Applications", "Register packages and control their library endpoints", `
+  layout("apps", "Applications", "Register the target .so and replacement URL delivered to native clients", `
     <div class="toolbar">
       <div class="search-wrap">
         <span class="search-icon">${icon("search", "h-4 w-4")}</span>
@@ -687,7 +687,7 @@ async function loadApps() {
         items.length
           ? `<div class="hidden table-wrap md:block">
               <table class="data-table">
-                <thead><tr><th>Application</th><th>Library</th><th>Endpoint</th><th>Status</th><th>Updated</th><th class="text-right">Actions</th></tr></thead>
+                <thead><tr><th>Application</th><th>Target .so</th><th>Replacement URL</th><th>Status</th><th>Updated</th><th class="text-right">Actions</th></tr></thead>
                 <tbody>${items
                   .map(
                     (app) => `<tr>
@@ -727,7 +727,7 @@ async function loadApps() {
                   </div>
                   <div class="mt-3 grid grid-cols-2 gap-3">
                     <div>
-                      <p class="meta-label">Library</p>
+                      <p class="meta-label">Target .so</p>
                       <p class="mt-1 truncate font-mono text-xs text-slate-700">${esc(app.lib_name)}</p>
                     </div>
                     <div>
@@ -772,8 +772,9 @@ function openAppModal(app = null) {
       </label>
       <div class="grid gap-4 sm:grid-cols-2">
         <label class="block">
-          <span class="label">Library name</span>
+          <span class="label">Target library (.so)</span>
           <input class="input font-mono" name="lib_name" maxlength="128" value="${esc(app?.lib_name || "")}" placeholder="libgame.so" required />
+          <span class="hint">The native client hooks this library inside the target app.</span>
         </label>
         <label class="block">
           <span class="label">Status</span>
@@ -781,9 +782,9 @@ function openAppModal(app = null) {
         </label>
       </div>
       <label class="block">
-        <span class="label">Download URL</span>
+        <span class="label">Replacement URL</span>
         <input class="input" name="url" type="url" maxlength="2048" value="${esc(app?.url || "")}" placeholder="https://example.com/libgame.so" required />
-        <span class="hint">HTTPS is required unless explicitly allowed by the server.</span>
+        <span class="hint">The resolve API sends this URL to the native client, which replaces the app's download URL with it. HTTPS is required unless explicitly allowed by the server.</span>
       </label>
     </form>`,
     footer: `<button class="btn-secondary" type="button" data-action="close-modal">Cancel</button>
@@ -798,10 +799,10 @@ function openAppDetails(app) {
       <div class="flex flex-wrap items-center gap-2">${statusBadge(app.status)}<span class="text-xs text-slate-400">Updated ${esc(fmt(app.updated_at))}</span></div>
       <div class="grid gap-3 sm:grid-cols-2">
         ${detailField("Package", app.package_name, true)}
-        ${detailField("Library", app.lib_name, true)}
+        ${detailField("Target library", app.lib_name, true)}
       </div>
       <div class="rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
-        <p class="detail-label">Endpoint</p>
+        <p class="detail-label">Replacement URL</p>
         <a class="mt-1 block break-all text-sm font-medium text-emerald-700 hover:text-emerald-800" href="${esc(app.url)}" target="_blank" rel="noopener noreferrer">${esc(app.url)}</a>
       </div>
     </div>`,
@@ -1398,6 +1399,13 @@ function openReferralCreate() {
         <input class="input" name="expires_at" type="datetime-local" />
         <span class="hint">Leave blank for a code that never expires.</span>
       </label>
+      <label class="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <input class="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" type="checkbox" name="make_default" value="1" />
+        <span class="min-w-0">
+          <span class="block text-sm font-medium text-slate-800">Set as default</span>
+          <span class="mt-0.5 block text-xs leading-relaxed text-slate-500">Pre-fills this code on the registration page for new visitors.</span>
+        </span>
+      </label>
     </form>`,
     footer: `<button class="btn-secondary" type="button" data-action="close-modal">Cancel</button>
       <button class="btn-primary" type="submit" form="referral-form">${icon("plus", "h-4 w-4")} Create referral</button>`,
@@ -1421,6 +1429,14 @@ function openReferralEdit(referral) {
       <label class="block">
         <span class="label">Expiry</span>
         <input class="input" name="expires_at" type="datetime-local" value="${toLocalInput(referral.expires_at)}" />
+      </label>
+      <input type="hidden" name="was_default" value="${referral.is_default ? "1" : "0"}" />
+      <label class="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 ${!referral.usable && !referral.is_default ? "opacity-60" : ""}">
+        <input class="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" type="checkbox" name="make_default" value="1" ${referral.is_default ? "checked" : ""} ${!referral.usable && !referral.is_default ? "disabled" : ""} />
+        <span class="min-w-0">
+          <span class="block text-sm font-medium text-slate-800">Set as default</span>
+          <span class="mt-0.5 block text-xs leading-relaxed text-slate-500">${referral.is_default ? "This code is currently the default." : referral.usable ? "Pre-fills this code on the registration page for new visitors." : "This code is not usable, so it cannot be made default."}</span>
+        </span>
       </label>
     </form>`,
     footer: `<button class="btn-secondary" type="button" data-action="close-modal">Cancel</button>
@@ -1656,6 +1672,7 @@ async function handlePasswordForm(form) {
 async function handleReferralForm(form) {
   const button = formSubmitButton(form);
   const data = new FormData(form);
+  const makeDefault = Boolean(data.get("make_default"));
   setBusy(button, true);
   try {
     const result = await api("/api/professor/referrals", {
@@ -1666,10 +1683,22 @@ async function handleReferralForm(form) {
         expires_at: fromLocalInput(String(data.get("expires_at") || "")),
       },
     });
+    let defaultError = "";
+    if (makeDefault) {
+      try {
+        await api(`/api/professor/referrals/${result.referral.id}/default`, { method: "POST" });
+      } catch (error) {
+        defaultError = error.message;
+      }
+    }
     form.reset();
     form.querySelector('[name="account_limit"]').value = "10";
     closeModal();
-    toast(`Referral ${result.referral.code} created.`, "ok");
+    if (defaultError) {
+      toast(`Referral ${result.referral.code} created, but default was not set: ${defaultError}`, "err");
+    } else {
+      toast(`Referral ${result.referral.code} created${makeDefault ? " and set as default" : ""}.`, "ok");
+    }
     cache.referrals.page = 1;
     loadReferrals();
   } catch (error) {
@@ -1683,9 +1712,11 @@ async function handleReferralEditForm(form) {
   const button = formSubmitButton(form);
   const data = new FormData(form);
   const id = String(data.get("id") || "");
+  const makeDefault = Boolean(data.get("make_default"));
+  const wasDefault = String(data.get("was_default") || "0") === "1";
   setBusy(button, true);
   try {
-    await api(`/api/professor/referrals/${id}`, {
+    const result = await api(`/api/professor/referrals/${id}`, {
       method: "PATCH",
       body: {
         description: String(data.get("description") || "").trim(),
@@ -1693,6 +1724,11 @@ async function handleReferralEditForm(form) {
         expires_at: fromLocalInput(String(data.get("expires_at") || "")),
       },
     });
+    if (wasDefault && (!makeDefault || !result.referral.usable)) {
+      await api("/api/professor/referrals/default", { method: "DELETE" });
+    } else if (makeDefault && !wasDefault && result.referral.usable) {
+      await api(`/api/professor/referrals/${id}/default`, { method: "POST" });
+    }
     closeModal();
     toast("Referral updated.", "ok");
     loadReferrals();
