@@ -81,9 +81,6 @@ function makeEnv() {
     APP_ORIGIN: origin,
     COOKIE_SECURE: "false",
     PBKDF2_ITERATIONS: "10000",
-    PASSWORD_PEPPER: "test-password-pepper",
-    KEY_PEPPER: "test-key-pepper",
-    IP_PEPPER: "test-ip-pepper",
     PROFESSOR_SETUP_TOKEN: "test-setup-token",
     ALLOW_HTTP_URLS: "false",
     ALLOW_PRIVATE_URLS: "false",
@@ -340,6 +337,18 @@ test("worker end-to-end against an in-memory D1-compatible database", async () =
   assert.equal(bearer.status, 200);
   assert.equal((await bearer.json()).success, true);
 
+  const bodyKey = await worker.fetch(
+    new Request(`${origin}/api/v1/resolve`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: firstKey.key, pkg: "com.arc.demo" }),
+    }),
+    env,
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+  assert.equal(bodyKey.status, 200);
+  assert.equal((await bodyKey.json()).libname, "libarc.so");
+
   const compat = await worker.fetch(
     new Request(`${origin}/${encodeURIComponent(`${secondKey.key}|pkg=com.arc.demo`)}`, {
       method: "POST",
@@ -407,13 +416,17 @@ test("array JSON bodies are rejected", async () => {
   assert.equal(response.data.error, "BAD_REQUEST");
 });
 
-test("missing security secrets fail closed", async () => {
+test("API works without optional pepper secrets", async () => {
   const env = makeEnv();
-  delete env.KEY_PEPPER;
   const client = new TestClient(env);
-  const response = await client.request("/api/public/config");
-  expect(response, 500, "missing pepper rejected");
-  assert.equal(response.data.error, "CONFIG_ERROR");
+  const config = await client.request("/api/public/config");
+  expect(config, 200, "public config without peppers");
+  const login = await client.request("/api/auth/login", {
+    method: "POST",
+    body: { username: "admin", password: "admin123" },
+  });
+  expect(login, 200, "bootstrap login without peppers");
+  assert.equal(login.data.user.role, "professor");
 });
 
 test("default professor bootstrap accepts admin credentials once", async () => {

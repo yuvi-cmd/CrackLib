@@ -43,7 +43,7 @@ resolution immediately.
 
 - Maximum **2 active** keys per user, enforced atomically in SQLite/D1.
 - Keys are generated with the platform CSPRNG and shown **once**.
-- Only a SHA-256 hash (plus server pepper) is stored; list APIs expose a prefix.
+- Only a SHA-256 hash (plus optional server pepper) is stored; list APIs expose a prefix.
 - Revocation is immediate; revoked keys stop resolving.
 - `last_used_at` is updated on successful resolution (throttled to once/minute).
 

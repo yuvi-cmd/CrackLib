@@ -66,7 +66,7 @@ page prefills the default. Only the professor can create/modify them.
 | csrf_token | TEXT | double-submit token |
 | created_at, expires_at | TEXT | |
 | user_agent | TEXT | truncated |
-| ip_hash | TEXT | SHA-256 of IP + pepper |
+| ip_hash | TEXT | SHA-256 of IP + optional pepper |
 
 Indexes: `user_id`, `expires_at`.
 
@@ -76,7 +76,7 @@ Indexes: `user_id`, `expires_at`.
 | --- | --- | --- |
 | id | INTEGER PK | |
 | user_id | INTEGER FK | `ON DELETE CASCADE` |
-| key_hash | TEXT | unique SHA-256 + pepper |
+| key_hash | TEXT | unique SHA-256 + optional pepper |
 | key_prefix | TEXT | display only |
 | status | TEXT | `active` / `revoked` |
 | created_at, revoked_at, last_used_at | TEXT | |

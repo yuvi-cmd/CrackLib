@@ -81,7 +81,7 @@ test("password hashes use unique salts", async () => {
   assert.notEqual(first, second);
 });
 
-test("API key hashing is deterministic and pepper-bound", async () => {
+test("API key hashing is deterministic and supports an optional pepper", async () => {
   const key = "ARC-abcdefghijklmnopqrstuvwxyz012345";
   const a = await hashApiKey(env, key);
   const b = await hashApiKey(env, key);

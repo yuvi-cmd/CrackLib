@@ -50,7 +50,7 @@ const ROUTES = [
   { method: "POST", re: /^\/api\/professor\/referrals\/(\d+)\/default$/, auth: "professor", handler: professor.setDefaultReferral },
   { method: "GET", re: /^\/api\/professor\/referrals\/(\d+)\/users$/, auth: "professor", handler: professor.referralUsers },
 
-  { method: "POST", re: /^\/api\/v1\/resolve$/, auth: "none", handler: resolve.resolveByBearer },
+  { method: "POST", re: /^\/api\/v1\/resolve$/, auth: "none", handler: resolve.resolveByRequest },
   { method: "POST", re: /^\/api\/v1\/resolve\/([^/]+)$/, auth: "none", handler: resolve.resolveByCode },
   { method: "POST", re: /^\/api\/v1\/compat\/([^/]+)$/, auth: "none", handler: resolve.resolveCompat },
 ];
@@ -75,21 +75,6 @@ function errorResponse(err) {
 }
 
 async function handleApi(request, env, ctx) {
-  const missingSecrets = ["KEY_PEPPER", "PASSWORD_PEPPER", "IP_PEPPER"].filter(
-    (name) => !env[name],
-  );
-  if (missingSecrets.length) {
-    console.error("missing_required_secrets", missingSecrets.join(","));
-    return json(
-      {
-        success: false,
-        error: "CONFIG_ERROR",
-        message: "Server configuration is incomplete.",
-      },
-      500,
-    );
-  }
-
   const url = new URL(request.url);
   const path = normalizePath(url.pathname);
 

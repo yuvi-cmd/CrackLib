@@ -111,18 +111,19 @@ route to match your account.
    npm run db:migrate:remote
    ```
 
-3. Set Worker secrets (never put these in `wrangler.toml` or git):
+3. Optional hardening: set pepper secrets (never put these in
+   `wrangler.toml` or git):
 
    ```bash
-   printf '%s' "$PROFESSOR_SETUP_TOKEN" | npm run wrangler -- secret put PROFESSOR_SETUP_TOKEN
    printf '%s' "$KEY_PEPPER" | npm run wrangler -- secret put KEY_PEPPER
    printf '%s' "$PASSWORD_PEPPER" | npm run wrangler -- secret put PASSWORD_PEPPER
    printf '%s' "$IP_PEPPER" | npm run wrangler -- secret put IP_PEPPER
    ```
 
-   Use long random values, for example `openssl rand -base64 32`. Changing a
-   pepper invalidates existing password hashes or API key hashes, so set them
-   once and keep them safe.
+   Login works without peppers: passwords use salted PBKDF2 and API keys are
+   high-entropy SHA-256 hashes. Peppers are defense-in-depth only. If you set
+   them, do it before creating users/keys and never change them; changing a
+   pepper invalidates existing password hashes or API key hashes.
 
 4. Set `APP_ORIGIN` in `wrangler.toml` to the deployed origin (for example
    `https://arc.example.workers.dev`) and deploy:
@@ -134,9 +135,12 @@ route to match your account.
    `npm run release` combines CSS build + remote D1 migrations + deploy. Use it
    only after the backup step; migrations are forward-only.
 
-5. Create the professor against the deployment:
+5. Optional: create the professor with the setup script instead of the
+   `admin` bootstrap. Set the same token as a Worker secret first:
 
    ```bash
+   printf '%s' "$PROFESSOR_SETUP_TOKEN" | npm run wrangler -- secret put PROFESSOR_SETUP_TOKEN
+
    ARC_BASE_URL=https://arc.example.workers.dev \
    PROFESSOR_SETUP_TOKEN=... \
    PROFESSOR_USERNAME=professor \
@@ -156,10 +160,10 @@ route to match your account.
 
 | Name | Type | Purpose |
 | --- | --- | --- |
-| `PROFESSOR_SETUP_TOKEN` | secret | One-time professor provisioning token |
-| `KEY_PEPPER` | secret | Pepper for stored API key hashes |
-| `PASSWORD_PEPPER` | secret | Pepper for PBKDF2 password hashes |
-| `IP_PEPPER` | secret | Pepper for hashed IP rate-limit buckets |
+| `PROFESSOR_SETUP_TOKEN` | secret, optional | One-time professor provisioning token; not needed for `admin` bootstrap |
+| `KEY_PEPPER` | secret, optional | Extra pepper for stored API key hashes |
+| `PASSWORD_PEPPER` | secret, optional | Extra pepper for PBKDF2 password hashes |
+| `IP_PEPPER` | secret, optional | Extra pepper for hashed IP rate-limit buckets |
 | `APP_ORIGIN` | var | Expected browser origin for mutation checks |
 | `PBKDF2_ITERATIONS` | var | Password KDF work factor, default `210000` |
 | `SESSION_TTL_SECONDS` | var | Session lifetime, default 7 days |
@@ -171,8 +175,9 @@ route to match your account.
 `APP_ORIGIN` empty means "derive from the request URL". Set it explicitly in
 production. A mismatch causes `403 FORBIDDEN` for browser mutations.
 
-The API fails closed with `CONFIG_ERROR` if `KEY_PEPPER`, `PASSWORD_PEPPER`, or
-`IP_PEPPER` is missing; it never falls back to an empty production pepper.
+Peppers are optional. Without them, passwords still use unique salts and
+PBKDF2, and API keys are hashed with SHA-256. If you set peppers, keep them
+stable; changing them breaks existing password and key hashes.
 
 **Bootstrap warning:** `admin` / `admin123` exists only to get the first
 professor session on an empty database. Change it from Settings immediately,
@@ -202,6 +207,18 @@ curl -X POST https://arc.example.workers.dev/api/v1/resolve \
   -H 'content-type: application/json' \
   -d '{"pkg":"com.example.game"}'
 ```
+
+Universal body form (recommended for a single `.so`): send the package and
+unique key together; the server resolves the key owner and that owner's app:
+
+```bash
+curl -X POST https://arc.example.workers.dev/api/v1/resolve \
+  -H 'content-type: application/json' \
+  -d '{"key":"ARC-XXXXXXXX","pkg":"com.example.game"}'
+```
+
+`key`, `unique_key`, and `unique_code` are accepted in the JSON/form body. A
+path key or `Authorization: Bearer` header takes precedence over the body key.
 
 Compatibility forms for the existing `.so` client:
 
@@ -294,7 +311,7 @@ recent security-relevant activity remain available to the professor.
 
 - Never commit `.dev.vars`, `.env`, API tokens, passwords, or key files.
 - Referral codes are invite codes, not secrets; one default is enforced in SQL.
-- API keys are shown once and stored only as peppered SHA-256 hashes.
+- API keys are shown once and stored only as SHA-256 hashes (optional pepper).
 - A copied key can be reused until revoked; device binding is out of scope.
 - Rotate any credential that has been pasted into chat or logs before pushing
   this repository.

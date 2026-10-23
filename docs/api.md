@@ -164,6 +164,16 @@ Success:
 
 Header `Authorization: Bearer ARC-...`, body `{"pkg":"..."}`.
 
+Body-key form for a universal `.so` (package + unique key in one request):
+
+```json
+{"key":"ARC-...","pkg":"com.example.game"}
+```
+
+`key`, `unique_key`, and `unique_code` are accepted. A path key or Bearer
+header takes precedence. The server hashes the key, finds its owner, and looks
+up the package only for that owner before returning `libname` and `url`.
+
 ### Compatibility
 
 - `POST /api/v1/compat/:unique_code` with package in body/form/query.

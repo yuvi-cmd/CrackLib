@@ -10,19 +10,23 @@ async function ipBucket(env, request) {
   return digest.slice(0, 32);
 }
 
-async function resolveCore({ request, env, url, key, inlinePkg = "" }) {
-  if (!isKeyFormatValid(key)) {
+async function resolveCore({ request, env, url, key = "", inlinePkg = "", body: prefetchedBody }) {
+  let body = prefetchedBody;
+  if (body === undefined) {
+    body = {};
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      body = await readPayload(request, 8 * 1024);
+    }
+  }
+
+  const candidateKey = key || body.key || body.unique_key || body.unique_code;
+  if (!isKeyFormatValid(candidateKey)) {
     fail(401, "INVALID_OR_REVOKED_KEY", "Invalid or revoked key.");
   }
 
   await rateLimit(env, `resolve:ip:${await ipBucket(env, request)}`, 600, 60);
-  const keyHash = await hashUniqueKey(env, key);
+  const keyHash = await hashUniqueKey(env, candidateKey);
   await rateLimit(env, `resolve:key:${keyHash.slice(0, 32)}`, 180, 60);
-
-  let body = {};
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    body = await readPayload(request, 8 * 1024);
-  }
 
   const rawPkg =
     body.pkg ??
@@ -84,13 +88,15 @@ export function resolveByCode({ request, env, url, params }) {
   return resolveCore({ request, env, url, key: params[1] });
 }
 
-export function resolveByBearer({ request, env, url }) {
+export function resolveByRequest({ request, env, url }) {
   const header = request.headers.get("authorization") || "";
   const match = /^Bearer\s+(.+)$/i.exec(header);
-  if (!match) {
-    fail(401, "INVALID_OR_REVOKED_KEY", "Provide an Authorization: Bearer <key> header.");
-  }
-  return resolveCore({ request, env, url, key: match[1].trim() });
+  return resolveCore({
+    request,
+    env,
+    url,
+    key: match ? match[1].trim() : "",
+  });
 }
 
 export function resolveCompat({ request, env, url, params }) {
