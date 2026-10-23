@@ -750,17 +750,17 @@ async function loadKeys() {
     const full = active >= max;
     const items = data.items || [];
     target.innerHTML = `<div class="grid gap-6 xl:grid-cols-3">
-      <div class="card overflow-hidden xl:col-span-2">
+      <div class="card min-w-0 overflow-hidden xl:col-span-2">
         <div class="flex flex-col gap-3 border-b border-slate-200/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 class="text-sm font-semibold text-slate-900">Your keys</h2>
             <p class="text-xs text-slate-500">${active} of ${max} active · only the prefix is stored for display</p>
           </div>
-          <button class="btn-primary btn-sm" data-action="keys-generate" ${full ? "disabled" : ""}>${icon("plus", "h-4 w-4")} Generate key</button>
+          <button class="btn-primary btn-sm w-full sm:w-auto" data-action="keys-generate" ${full ? "disabled" : ""}>${icon("plus", "h-4 w-4")} Generate key</button>
         </div>
         ${
           items.length
-            ? `<div class="overflow-x-auto"><table class="data-table">
+            ? `<div class="hidden overflow-x-auto md:block"><table class="data-table">
                 <thead><tr><th>Key prefix</th><th>Status</th><th>Created</th><th>Last used</th><th class="text-right">Action</th></tr></thead>
                 <tbody>${items
                   .map(
@@ -781,7 +781,34 @@ async function loadKeys() {
                     </tr>`,
                   )
                   .join("")}</tbody>
-              </table></div>`
+              </table></div>
+              <div class="divide-y divide-slate-100 md:hidden">${items
+                .map(
+                  (item) => `<div class="key-mobile-item p-4">
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="truncate font-mono text-sm font-semibold text-slate-900">${esc(item.key_prefix)}…</p>
+                        <div class="mt-2">${statusBadge(item.status)}</div>
+                      </div>
+                      ${
+                        item.status === "active"
+                          ? `<button class="btn-ghost btn-sm shrink-0 text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke</button>`
+                          : `<span class="shrink-0 text-[11px] text-slate-400">${esc(item.revoked_at ? `Revoked ${fmtShort(item.revoked_at)}` : "Revoked")}</span>`
+                      }
+                    </div>
+                    <dl class="mt-3 grid grid-cols-2 gap-3 text-[11px]">
+                      <div>
+                        <dt class="text-slate-400">Created</dt>
+                        <dd class="mt-0.5 text-slate-600">${esc(fmtShort(item.created_at))}</dd>
+                      </div>
+                      <div>
+                        <dt class="text-slate-400">Last used</dt>
+                        <dd class="mt-0.5 text-slate-600">${esc(item.last_used_at ? fmtShort(item.last_used_at) : "Never")}</dd>
+                      </div>
+                    </dl>
+                  </div>`,
+                )
+                .join("")}</div>`
             : emptyState("key", "No keys yet", "Generate a key to authenticate native resolve requests.")
         }
       </div>

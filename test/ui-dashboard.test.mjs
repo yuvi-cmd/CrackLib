@@ -69,6 +69,9 @@ test("user dashboard, apps, keys and settings render", async () => {
   click(window, document, 'a[href="/dashboard?tab=keys"]');
   await waitFor(() => document.body.textContent.includes("ARC-AbCdEfGh"));
   assert.match(document.body.textContent, /1 of 2 active/);
+  assert.ok(document.querySelector(".key-mobile-item"));
+  assert.match(document.querySelector(".key-mobile-item").textContent, /ARC-AbCdEfGh/);
+  assert.ok(document.querySelector(".key-mobile-item [data-action='key-revoke']"));
 
   await go("/settings");
   await waitFor(() => document.querySelector("#password-form"));

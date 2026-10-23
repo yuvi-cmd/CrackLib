@@ -21,3 +21,6 @@ _legacy-crack-portal/
 /gradle.properties
 /gradlew
 /gradlew.bat
+
+# Local standalone copy of the website/server source.
+/Server/
