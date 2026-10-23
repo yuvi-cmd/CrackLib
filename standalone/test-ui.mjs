@@ -127,6 +127,32 @@ await test("dashboard shell renders stats and admin banner logic", async () => {
   assert.equal(document.querySelectorAll(".nav-item[data-nav]").length >= 5, true);
 });
 
+await test("default admin banner can be dismissed", async () => {
+  const { document } = bootUi({
+    routes: {
+      "GET /api/public/config": { ...CONFIG, default_admin_warning: true },
+      "GET /api/auth/me": {
+        user: { id: 1, username: "admin", role: "professor", status: "active", created_at: "2026-01-01T00:00:00.000Z" },
+        csrf_token: "csrf-test",
+        max_active_keys: 2,
+      },
+      "GET /api/me/overview": {
+        success: true,
+        stats: { apps: 1, active_keys: 0, max_active_keys: 2, member_since: "2026-01-01T00:00:00.000Z" },
+        recent_apps: [],
+        activity: [],
+      },
+    },
+  });
+  await wait(100);
+  const banner = document.querySelector(".banner");
+  assert.ok(banner, "admin banner missing");
+  assert.match(banner.textContent, /Default admin account is in use/);
+  banner.querySelector("[data-dismiss-warning]").click();
+  await wait(20);
+  assert.equal(document.querySelector(".banner"), null, "banner should be removed");
+});
+
 await test("apps view, add modal and optimistic card", async () => {
   let apps = [{
     id: 10,
