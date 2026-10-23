@@ -4,6 +4,7 @@ import {
   assertSameOrigin,
 } from "./lib/http.js";
 import { loadSession, requireAuth, requireProfessor, requireCsrf } from "./lib/session.js";
+import { ensureSchema } from "./lib/schema.js";
 import * as auth from "./routes/auth.js";
 import * as profile from "./routes/profile.js";
 import * as apps from "./routes/apps.js";
@@ -98,6 +99,8 @@ async function handleApi(request, env, ctx) {
   }
 
   try {
+    await ensureSchema(env);
+
     let session = null;
     if (route.auth !== "none") {
       session = await loadSession(request, env);
@@ -160,6 +163,7 @@ export default {
 
     if (request.method === "POST" && isLegacyResolvePath(url.pathname)) {
       try {
+        await ensureSchema(env);
         return await resolve.resolveCompatRoot({ request, env, ctx, url });
       } catch (err) {
         return errorResponse(err);

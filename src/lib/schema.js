@@ -1,0 +1,128 @@
+import { ApiError } from "./http.js";
+
+const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'professor')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+    referral_code_id INTEGER REFERENCES referral_codes(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username COLLATE NOCASE)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_one_professor ON users(role) WHERE role = 'professor'`,
+  `CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS referral_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL COLLATE NOCASE,
+    description TEXT,
+    account_limit INTEGER NOT NULL CHECK (account_limit >= 1),
+    registrations_used INTEGER NOT NULL DEFAULT 0 CHECK (registrations_used >= 0),
+    expires_at TEXT,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled', 'revoked')),
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK (registrations_used <= account_limit)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_referrals_code ON referral_codes(code COLLATE NOCASE)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_referrals_one_default ON referral_codes(is_default) WHERE is_default = 1`,
+  `CREATE INDEX IF NOT EXISTS idx_referrals_created ON referral_codes(created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    csrf_token TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    user_agent TEXT,
+    ip_hash TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`,
+  `CREATE TABLE IF NOT EXISTS user_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key_hash TEXT NOT NULL UNIQUE,
+    key_prefix TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+    created_at TEXT NOT NULL,
+    revoked_at TEXT,
+    last_used_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_keys_user_status ON user_keys(user_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_keys_last_used ON user_keys(last_used_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS apps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    app_name TEXT,
+    package_name TEXT NOT NULL COLLATE NOCASE,
+    url TEXT NOT NULL,
+    lib_name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_apps_user_pkg ON apps(user_id, package_name COLLATE NOCASE)`,
+  `CREATE INDEX IF NOT EXISTS idx_apps_user ON apps(user_id)`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    action TEXT NOT NULL,
+    target_type TEXT,
+    target_id TEXT,
+    created_at TEXT NOT NULL,
+    safe_metadata TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_actor_time ON audit_logs(actor_user_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    window_start INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_rate_window ON rate_limits(window_start)`,
+];
+
+let schemaReady = false;
+let schemaPromise = null;
+
+async function initialize(env) {
+  if (!env || !env.DB) {
+    throw new ApiError(500, "DB_NOT_READY", "Database binding is missing.");
+  }
+  try {
+    await env.DB.batch(SCHEMA_STATEMENTS.map((sql) => env.DB.prepare(sql)));
+  } catch (err) {
+    console.error(
+      "schema_init_failed",
+      err && err.message ? err.message : String(err),
+    );
+    throw new ApiError(
+      500,
+      "DB_NOT_READY",
+      "Database schema could not be initialized. If this database has legacy tables, apply migration 0002 after a backup.",
+    );
+  }
+}
+
+export async function ensureSchema(env) {
+  if (schemaReady) return;
+  if (!schemaPromise) {
+    schemaPromise = initialize(env)
+      .then(() => {
+        schemaReady = true;
+      })
+      .finally(() => {
+        schemaPromise = null;
+      });
+  }
+  await schemaPromise;
+}
+
+export function resetSchemaCache() {
+  schemaReady = false;
+  schemaPromise = null;
+}

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import worker from "../src/index.js";
+import { resetSchemaCache } from "../src/lib/schema.js";
 
 class D1Statement {
   constructor(db, sql, args = []) {
@@ -37,19 +38,21 @@ class D1Statement {
 }
 
 class D1Database {
-  constructor() {
+  constructor({ migrate = true } = {}) {
     this.db = new DatabaseSync(":memory:");
     this.db.exec("PRAGMA foreign_keys = ON;");
-    const migrationOne = readFileSync(
-      new URL("../migrations/0001_init.sql", import.meta.url),
-      "utf8",
-    );
-    const migrationTwo = readFileSync(
-      new URL("../migrations/0002_arc_lib_manager.sql", import.meta.url),
-      "utf8",
-    );
-    this.db.exec(migrationOne);
-    this.db.exec(migrationTwo);
+    if (migrate) {
+      const migrationOne = readFileSync(
+        new URL("../migrations/0001_init.sql", import.meta.url),
+        "utf8",
+      );
+      const migrationTwo = readFileSync(
+        new URL("../migrations/0002_arc_lib_manager.sql", import.meta.url),
+        "utf8",
+      );
+      this.db.exec(migrationOne);
+      this.db.exec(migrationTwo);
+    }
   }
 
   prepare(sql) {
@@ -72,9 +75,9 @@ class D1Database {
 
 const origin = "http://localhost";
 
-function makeEnv() {
+function makeEnv({ migrate = true } = {}) {
   return {
-    DB: new D1Database(),
+    DB: new D1Database({ migrate }),
     ASSETS: {
       fetch: async () => new Response("not found", { status: 404 }),
     },
@@ -403,6 +406,20 @@ test("worker end-to-end against an in-memory D1-compatible database", async () =
   const logout = await user.request("/api/auth/logout", { method: "POST" });
   expect(logout, 200, "logout");
   expect(await user.request("/api/auth/me"), 401, "session cleared");
+});
+
+test("empty database schema initializes automatically", async () => {
+  resetSchemaCache();
+  const env = makeEnv({ migrate: false });
+  const client = new TestClient(env);
+  const config = await client.request("/api/public/config");
+  expect(config, 200, "auto schema config");
+  const login = await client.request("/api/auth/login", {
+    method: "POST",
+    body: { username: "admin", password: "admin123" },
+  });
+  const data = expect(login, 200, "auto schema bootstrap login");
+  assert.equal(data.user.role, "professor");
 });
 
 test("array JSON bodies are rejected", async () => {

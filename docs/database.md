@@ -144,3 +144,10 @@ expired sessions, and audit entries older than one year.
 - Session tokens: 32 random bytes, stored as SHA-256 hex.
 - API keys: `ARC-` + 32 base64url chars, stored as SHA-256 hex of
   `KEY_PEPPER + key` when a pepper is configured.
+
+## Automatic initialization
+
+A fresh/empty D1 database is initialized by the Worker on the first API
+request. The initializer uses only `CREATE TABLE/INDEX IF NOT EXISTS`, so it
+does not delete data. A database that already contains legacy tables still
+needs the one-time `0002_arc_lib_manager.sql` migration after a backup.
