@@ -1,0 +1,32 @@
+{
+  "name": "arc-lib-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ARC LIB MANAGER - Cloudflare Worker + D1 control panel for per-user .so configs",
+  "scripts": {
+    "dev": "npm run css:build && node ./node_modules/wrangler/bin/wrangler.js dev",
+    "dev:remote": "npm run css:build && node ./node_modules/wrangler/bin/wrangler.js dev --remote",
+    "css:build": "node ./node_modules/tailwindcss/lib/cli.js -i ./src/styles/tailwind.css -o ./public/assets/styles.css --minify",
+    "css:watch": "node ./node_modules/tailwindcss/lib/cli.js -i ./src/styles/tailwind.css -o ./public/assets/styles.css --watch",
+    "deploy": "npm run css:build && node ./node_modules/wrangler/bin/wrangler.js deploy",
+    "wrangler": "node ./node_modules/wrangler/bin/wrangler.js",
+    "db:migrate:local": "node ./node_modules/wrangler/bin/wrangler.js d1 migrations apply crack --local",
+    "db:migrate:remote": "node ./node_modules/wrangler/bin/wrangler.js d1 migrations apply crack --remote",
+    "setup:professor": "node scripts/setup-professor.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:unit": "node --test test/unit.test.mjs",
+    "test:worker": "node --test test/worker.test.mjs",
+    "test:ui": "node --test test/ui-*.test.mjs",
+    "test:api": "node scripts/integration-test.mjs",
+    "release": "npm run css:build && node ./node_modules/wrangler/bin/wrangler.js d1 migrations apply crack --remote && node ./node_modules/wrangler/bin/wrangler.js deploy"
+  },
+  "devDependencies": {
+    "linkedom": "^0.18.14",
+    "tailwindcss": "^3.4.17",
+    "wrangler": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

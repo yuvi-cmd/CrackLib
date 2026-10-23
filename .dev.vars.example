@@ -1,0 +1,8 @@
+# Local development secrets for `wrangler dev`.
+# Copy to .dev.vars (gitignored). Never commit .dev.vars.
+PROFESSOR_SETUP_TOKEN=dev-setup-token-change-me
+KEY_PEPPER=dev-key-pepper-change-me
+PASSWORD_PEPPER=dev-password-pepper-change-me
+IP_PEPPER=dev-ip-pepper-change-me
+APP_ORIGIN=http://localhost:8787
+COOKIE_SECURE=auto

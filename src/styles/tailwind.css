@@ -1,0 +1,197 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-ink-950 text-slate-200 antialiased;
+    background-image:
+      radial-gradient(1200px 600px at 10% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, rgba(56, 189, 248, 0.06), transparent 55%);
+    background-attachment: fixed;
+  }
+  ::selection {
+    @apply bg-accent-500/30 text-white;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent-400/70 ring-offset-2 ring-offset-ink-950;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-white/10 bg-ink-850/80 shadow-panel backdrop-blur;
+  }
+  .card-hover {
+    @apply transition hover:border-accent-400/30 hover:bg-ink-800/80;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-accent-500 text-ink-950 hover:bg-accent-400 active:bg-accent-600;
+  }
+  .btn-ghost {
+    @apply btn border border-white/10 bg-white/5 text-slate-200 hover:border-accent-400/30 hover:bg-white/10;
+  }
+  .btn-danger {
+    @apply btn bg-rose-500/90 text-white hover:bg-rose-400;
+  }
+  .btn-sm {
+    @apply rounded-lg px-3 py-1.5 text-xs;
+  }
+  .input {
+    @apply w-full rounded-xl border border-white/10 bg-ink-900/80 px-3.5 py-2.5 text-sm text-slate-100
+      placeholder:text-slate-500 focus:border-accent-400/50 focus:ring-1 focus:ring-accent-400/40;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400;
+  }
+  .hint {
+    @apply mt-1 text-xs text-slate-500;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide;
+  }
+  .badge-green {
+    @apply badge border-emerald-400/30 bg-emerald-400/10 text-emerald-300;
+  }
+  .badge-red {
+    @apply badge border-rose-400/30 bg-rose-400/10 text-rose-300;
+  }
+  .badge-amber {
+    @apply badge border-amber-400/30 bg-amber-400/10 text-amber-300;
+  }
+  .badge-slate {
+    @apply badge border-white/15 bg-white/5 text-slate-300;
+  }
+  .badge-sky {
+    @apply badge border-sky-400/30 bg-sky-400/10 text-sky-300;
+  }
+  .stat-value {
+    @apply mt-2 text-3xl font-bold tracking-tight text-white;
+  }
+  .stat-label {
+    @apply text-xs font-semibold uppercase tracking-wider text-slate-400;
+  }
+  .table-wrap {
+    @apply overflow-x-auto rounded-xl border border-white/10;
+  }
+  .table {
+    @apply min-w-full divide-y divide-white/10 text-left text-sm;
+  }
+  .table thead {
+    @apply bg-white/[0.03] text-xs uppercase tracking-wider text-slate-400;
+  }
+  .table th {
+    @apply px-4 py-3 font-semibold;
+  }
+  .table td {
+    @apply px-4 py-3 align-middle text-slate-300;
+  }
+  .table tbody tr {
+    @apply transition hover:bg-white/[0.025];
+  }
+  .sidebar-link {
+    @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400
+      transition hover:bg-white/5 hover:text-white;
+  }
+  .sidebar-link.active {
+    @apply bg-accent-500/10 text-accent-300 ring-1 ring-inset ring-accent-400/20;
+  }
+  .toast {
+    @apply pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-panel
+      transition-all duration-200;
+  }
+  .toast-ok {
+    @apply toast border-emerald-400/30 bg-emerald-950/90 text-emerald-100;
+  }
+  .toast-err {
+    @apply toast border-rose-400/30 bg-rose-950/90 text-rose-100;
+  }
+  .toast-info {
+    @apply toast border-sky-400/30 bg-sky-950/90 text-sky-100;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-lg bg-white/10;
+  }
+  .kbd {
+    @apply rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-slate-300;
+  }
+  .modal-backdrop {
+    @apply fixed inset-0 z-40 bg-black/70 backdrop-blur-sm;
+  }
+  .modal-panel {
+    @apply fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2
+      overflow-y-auto rounded-2xl border border-white/10 bg-ink-850 p-6 shadow-panel;
+  }
+  .nav-label {
+    @apply px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-600;
+  }
+  .brand-mark {
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-500/10 text-accent-300
+      ring-1 ring-inset ring-accent-400/25;
+  }
+  .avatar {
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-500/30
+      to-sky-500/20 text-xs font-bold text-accent-200 ring-1 ring-inset ring-white/10;
+  }
+  .stat-icon {
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-500/10 text-accent-300
+      ring-1 ring-inset ring-accent-400/20;
+  }
+  .icon-btn {
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-slate-400
+      transition hover:border-white/10 hover:bg-white/5 hover:text-white;
+  }
+  .icon-btn-danger {
+    @apply text-rose-300 hover:border-rose-400/20 hover:bg-rose-500/10 hover:text-rose-200;
+  }
+  .quick-link {
+    @apply flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2.5 text-sm
+      text-slate-300 transition hover:border-accent-400/20 hover:bg-white/5 hover:text-white;
+  }
+  .data-table {
+    @apply min-w-full text-left text-sm;
+  }
+  .data-table thead {
+    @apply bg-white/[0.03] text-[11px] uppercase tracking-wider text-slate-500;
+  }
+  .data-table th {
+    @apply whitespace-nowrap px-4 py-3 font-semibold;
+  }
+  .data-table td {
+    @apply px-4 py-3 align-middle;
+  }
+  .data-table tbody tr {
+    @apply border-t border-white/5 transition hover:bg-white/[0.025];
+  }
+  .table-empty {
+    @apply px-6 py-12 text-center;
+  }
+  .code-block {
+    @apply overflow-x-auto rounded-xl border border-white/10 bg-ink-950/80 p-3 font-mono text-[11px]
+      leading-relaxed text-slate-300;
+  }
+  .key-box {
+    @apply break-all rounded-xl border border-accent-400/30 bg-accent-500/10 p-4 font-mono text-sm text-accent-200;
+  }
+  .auth-bg {
+    @apply relative overflow-hidden;
+  }
+  .auth-bg::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(600px 320px at 18% 8%, rgba(16, 185, 129, 0.12), transparent 62%),
+      radial-gradient(520px 340px at 88% 82%, rgba(14, 165, 233, 0.1), transparent 60%);
+  }
+  .toast-out {
+    @apply translate-y-2 opacity-0;
+  }
+}

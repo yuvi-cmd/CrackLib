@@ -1,8 +1,7 @@
 name = "crack-api"
-main = "worker.js"
+main = "src/index.js"
 compatibility_date = "2026-10-01"
 
-# D1 database: db name "crack" and its binding "DB" (final path)
 [observability]
 enabled = true
 
@@ -10,3 +9,21 @@ enabled = true
 binding = "DB"
 database_name = "crack"
 database_id = "73b1cbfa-de78-4cef-bade-f1a781786581"
+migrations_dir = "migrations"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[vars]
+APP_ORIGIN = ""
+PBKDF2_ITERATIONS = "210000"
+SESSION_TTL_SECONDS = "604800"
+COOKIE_SECURE = "auto"
+ALLOW_HTTP_URLS = "false"
+ALLOW_PRIVATE_URLS = "false"

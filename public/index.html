@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#05080f" />
+    <meta name="description" content="ARC LIB MANAGER - isolated app and key control panel" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>ARC LIB MANAGER</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <div id="root">
+      <div class="flex min-h-screen items-center justify-center">
+        <div class="flex items-center gap-3 text-slate-400">
+          <span class="h-3 w-3 animate-pulse rounded-full bg-accent-400"></span>
+          Loading ARC LIB MANAGER
+        </div>
+      </div>
+    </div>
+    <div id="modal-root"></div>
+    <div id="toast-root" aria-live="polite" class="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2"></div>
+    <noscript>
+      <div class="p-8 text-center text-slate-300">ARC LIB MANAGER requires JavaScript.</div>
+    </noscript>
+  </body>
+</html>
