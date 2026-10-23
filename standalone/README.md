@@ -45,6 +45,17 @@ The config already points at the `crack` D1 database and the `cracklib` worker n
 
 It is safe to run against the existing `crack` database: existing users, apps, keys and sessions keep working. No manual SQL is needed.
 
+## Migrating from the old panel
+
+The standalone Worker is schema-compatible with the existing `crack` D1 database.
+To keep existing logins and keys working:
+
+1. Deploy it under the **same Worker name** (`cracklib`) so the `DB` binding and secrets remain attached.
+2. If the old Worker had `PASSWORD_PEPPER` set, set the identical value here; otherwise leave it unset.
+3. If it had `KEY_PEPPER` and/or `KEY_VAULT_SECRET` set, set the identical values so existing key hashes and encrypted key copies keep working.
+4. Open the site and sign in with an existing account. The first request auto-runs the SQL.
+5. Existing sessions and keys continue to work; verify one resolve call.
+
 ## Registration and referrals
 
 Registration requires a referral code. The auto-created default is **`ARC-2026`** and is prefilled on the register form. Professors can create, edit, disable, revoke and set default codes from **Admin → Referrals**.
