@@ -563,6 +563,13 @@
     if (event.key === "Escape" && $("#modal-root")?.children.length) closeModal();
   });
 
+  document.addEventListener("click", (event) => {
+    const target = event.target?.closest?.("[data-dismiss-warning]");
+    if (!target) return;
+    state.adminWarningDismissed = true;
+    target.closest(".banner")?.remove();
+  });
+
   /* ------------------------------------------------------------------ */
   /* Dashboard                                                          */
   /* ------------------------------------------------------------------ */

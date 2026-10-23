@@ -37,7 +37,7 @@ if (count !== 1) {
   throw new Error(`Expected exactly one ${marker} placeholder, found ${count}.`);
 }
 
-const output = backend.replace(marker, JSON.stringify(assets));
+const output = backend.replace(marker, () => JSON.stringify(assets));
 if (output.includes(marker)) throw new Error("Asset placeholder was not fully replaced.");
 
 const target = join(root, "worker.js");

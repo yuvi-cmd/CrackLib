@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { DatabaseSync } from "node:sqlite";
 import worker from "./worker.js";
 
@@ -355,6 +356,8 @@ await test("static premium UI is served", async () => {
   const js = await call("/assets/app.js");
   assert.equal(js.status, 200);
   assert.match(js.data.raw ?? "", /renderDashboard/);
+  assert.match(js.data.raw ?? "", /const \$\$ =/);
+  assert.doesNotThrow(() => new vm.Script(js.data.raw ?? ""), "served app.js must be valid JavaScript");
 });
 
 console.log(process.exitCode ? "\nSome tests failed." : "\nAll local tests passed.");
