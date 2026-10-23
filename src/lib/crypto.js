@@ -69,8 +69,8 @@ export function constantTimeEqualString(a, b) {
 
 function parseIterations(env) {
   const requested = Number.parseInt(env.PBKDF2_ITERATIONS, 10);
-  if (!Number.isFinite(requested)) return 210000;
-  return Math.min(1000000, Math.max(10000, requested));
+  if (!Number.isFinite(requested)) return 100000;
+  return Math.min(100000, Math.max(10000, requested));
 }
 
 async function pbkdf2(password, salt, iterations, bits = 256) {
@@ -96,7 +96,7 @@ export async function verifyPassword(password, stored, env = {}) {
   const parts = stored.split("$");
   if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return false;
   const iterations = Number.parseInt(parts[1], 10);
-  if (!Number.isFinite(iterations) || iterations < 1000) return false;
+  if (!Number.isFinite(iterations) || iterations < 1000 || iterations > 100000) return false;
   let salt;
   let expected;
   try {

@@ -168,7 +168,7 @@ route to match your account.
 | `PASSWORD_PEPPER` | secret, optional | Extra pepper for PBKDF2 password hashes |
 | `IP_PEPPER` | secret, optional | Extra pepper for hashed IP rate-limit buckets |
 | `APP_ORIGIN` | var | Expected browser origin for mutation checks |
-| `PBKDF2_ITERATIONS` | var | Password KDF work factor, default `210000` |
+| `PBKDF2_ITERATIONS` | var | Password KDF work factor, default `100000` |
 | `SESSION_TTL_SECONDS` | var | Session lifetime, default 7 days |
 | `COOKIE_SECURE` | var | `auto`, `true`, or `false`; use `auto`/`true` in production |
 | `ALLOW_HTTP_URLS` | var | Allow `http://` app URLs (default `false`) |

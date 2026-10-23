@@ -61,7 +61,7 @@ function normalizePath(pathname) {
   return pathname;
 }
 
-function errorResponse(err, env = {}) {
+function errorResponse(err) {
   if (err instanceof ApiError) {
     return json(
       { success: false, error: err.code, message: err.message },
@@ -69,11 +69,10 @@ function errorResponse(err, env = {}) {
     );
   }
   console.error("unhandled_api_error", err && err.message ? err.message : String(err));
-  const body = { success: false, error: "INTERNAL_ERROR", message: "Something went wrong." };
-  if (String(env.DEBUG_ERRORS || "").toLowerCase() === "true") {
-    body.detail = String(err && err.message ? err.message : err).slice(0, 500);
-  }
-  return json(body, 500);
+  return json(
+    { success: false, error: "INTERNAL_ERROR", message: "Something went wrong." },
+    500,
+  );
 }
 
 async function handleApi(request, env, ctx) {
@@ -115,7 +114,7 @@ async function handleApi(request, env, ctx) {
     }
     return await route.handler({ request, env, ctx, url, params, session });
   } catch (err) {
-    return errorResponse(err, env);
+    return errorResponse(err);
   }
 }
 
@@ -167,7 +166,7 @@ export default {
         await ensureSchema(env);
         return await resolve.resolveCompatRoot({ request, env, ctx, url });
       } catch (err) {
-        return errorResponse(err, env);
+        return errorResponse(err);
       }
     }
 

@@ -81,6 +81,21 @@ test("password hashes use unique salts", async () => {
   assert.notEqual(first, second);
 });
 
+test("password hashing caps iterations at the Workers WebCrypto limit", async () => {
+  const hash = await hashPassword("StrongPass1", {
+    ...env,
+    PBKDF2_ITERATIONS: "210000",
+  });
+  assert.match(hash, /^pbkdf2_sha256\$100000\$/);
+});
+
+test("verifyPassword rejects unsupported iteration counts", async () => {
+  const salt = base64UrlEncode(new Uint8Array(16));
+  const digest = base64UrlEncode(new Uint8Array(32));
+  const stored = `pbkdf2_sha256$210000$${salt}$${digest}`;
+  assert.equal(await verifyPassword("StrongPass1", stored, env), false);
+});
+
 test("API key hashing is deterministic and supports an optional pepper", async () => {
   const key = "ARC-abcdefghijklmnopqrstuvwxyz012345";
   const a = await hashApiKey(env, key);
