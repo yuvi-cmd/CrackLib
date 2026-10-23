@@ -1136,7 +1136,7 @@ async function appUpdate({ request, env, session, params }) {
   requireCsrf(request, session);
   assertSameOrigin(request, env);
   const id = parseId(params[1]);
-  const existing = await env.DB.prepare("SELECT id FROM apps WHERE id = ? AND user_id = ?").bind(id, session.user.id).first();
+  const existing = await env.DB.prepare("SELECT id, created_at FROM apps WHERE id = ? AND user_id = ?").bind(id, session.user.id).first();
   if (!existing) fail(404, "NOT_FOUND", "App not found.");
   const body = await readPayload(request, 16 * 1024);
   const packageName = validatePackageName(body.package_name);
@@ -1156,7 +1156,7 @@ async function appUpdate({ request, env, session, params }) {
     throw err;
   }
   await writeAudit(env, session.user.id, "app.update", "app", id, { package_name: packageName });
-  return json({ success: true, app: { id, app_name: appName, package_name: packageName, url, lib_name: libName, status: "active", updated_at: now } });
+  return json({ success: true, app: { id, app_name: appName, package_name: packageName, url, lib_name: libName, status: "active", created_at: existing.created_at, updated_at: now } });
 }
 
 async function appRemove({ request, env, session, params }) {
