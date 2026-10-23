@@ -101,7 +101,7 @@ await test("auth page renders login and register", async () => {
   assert.equal(document.querySelector("#auth-referral").value, "ARC-2026");
 });
 
-await test("dashboard shell renders stats and admin banner logic", async () => {
+await test("dashboard shell renders top navigation, stats and admin banner logic", async () => {
   const { document } = bootUi({
     routes: {
       "GET /api/public/config": CONFIG,
@@ -120,11 +120,16 @@ await test("dashboard shell renders stats and admin banner logic", async () => {
     },
   });
   await wait(100);
-  assert.ok(document.querySelector(".sidebar"), "sidebar missing");
+  assert.ok(document.querySelector(".topnav"), "top navbar missing");
+  assert.equal(document.querySelector(".sidebar"), null, "sidebar should be removed");
+  assert.equal(document.querySelector(".bottom-nav"), null, "bottom nav should be removed");
   assert.ok(document.querySelector(".stats-grid"), "stats missing");
   assert.match(document.body.textContent, /Hey, tester/);
   assert.match(document.body.textContent, /Demo/);
-  assert.equal(document.querySelectorAll(".nav-item[data-nav]").length >= 5, true);
+  const navRoutes = Array.from(document.querySelectorAll(".nav-link[data-nav]")).map((el) => el.dataset.nav);
+  assert.deepEqual(navRoutes, ["dashboard", "apps", "keys", "profile", "admin"]);
+  assert.ok(document.querySelector('.nav-link[data-nav="dashboard"]').classList.contains("active"), "dashboard nav should be active");
+  assert.ok(document.querySelector(".user-chip"), "user chip missing");
 });
 
 await test("default admin banner can be dismissed", async () => {

@@ -159,7 +159,7 @@
             <tbody>${items.map((r) => {
               const pct = Math.min(100, Math.round((r.registrations_used / Math.max(1, r.account_limit)) * 100));
               return `<tr>
-                <td><div class="mono" style="font-size:12px;color:#dce7f8">${esc(r.code)}</div>${r.is_default ? '<span class="badge badge-accent" style="margin-top:4px">Default</span>' : ""}${r.description ? `<div class="sub muted-2">${esc(r.description)}</div>` : ""}</td>
+                <td><div class="mono">${esc(r.code)}</div>${r.is_default ? '<span class="badge badge-accent" style="margin-top:4px">Default</span>' : ""}${r.description ? `<div class="sub muted-2">${esc(r.description)}</div>` : ""}</td>
                 <td style="min-width:130px"><div class="progress"><span style="width:${pct}%"></span></div><div class="muted-2 tiny" style="margin-top:5px">${r.registrations_used} / ${r.account_limit} used</div></td>
                 <td>${r.status === "active" ? (r.is_expired ? '<span class="badge badge-warning">Expired</span>' : '<span class="badge badge-success">Active</span>') : r.status === "disabled" ? '<span class="badge badge-warning">Disabled</span>' : '<span class="badge badge-danger">Revoked</span>'}</td>
                 <td class="muted-2">${r.expires_at ? esc(fmtDate(r.expires_at)) : "Never"}</td>

@@ -42,7 +42,7 @@
     list.innerHTML = `<div class="key-grid">${state.keys.map((key) => `
       <div class="key-card">
         <div class="key-top">
-          <div class="row"><div class="app-icon" style="width:36px;height:36px;border-radius:10px">${icon("key", 16)}</div><div><div class="mono" style="font-size:13px;color:#dce7f8">${esc(key.key_prefix)}••••••••</div><div class="muted-2 tiny">Created ${esc(relativeTime(key.created_at))}</div></div></div>
+          <div class="row"><div class="app-icon" style="width:36px;height:36px;border-radius:10px">${icon("key", 16)}</div><div><div class="mono key-prefix">${esc(key.key_prefix)}••••••••</div><div class="muted-2 tiny">Created ${esc(relativeTime(key.created_at))}</div></div></div>
           ${key.status === "active" ? '<span class="badge badge-success">Active</span>' : '<span class="badge badge-muted">Revoked</span>'}
         </div>
         <div class="key-meta">

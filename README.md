@@ -1,6 +1,6 @@
 # CrackLib · Premium Panel
 
-A single-file Cloudflare Worker website with a hand-written premium UI, a small JSON backend and **automatic D1 schema creation**. No framework, no build step required to deploy (the built `worker.js` is committed).
+A single-file Cloudflare Worker website with a hand-written light premium UI, a small JSON backend and **automatic D1 schema creation**. No framework, no build step required to deploy (the built `worker.js` is committed).
 
 ## Project structure
 
@@ -18,6 +18,7 @@ A single-file Cloudflare Worker website with a hand-written premium UI, a small 
   - `js/components/` — shell/navigation and badges.
   - `js/pages/` — `auth`, `dashboard`, `apps`, `keys`, `profile` and `admin`.
   - `styles/` — `base`, `auth`, `layout`, `components`, `pages` and `responsive`.
+  - All pages live in a sticky top navbar with a mobile scroll row; there is no sidebar.
 - `build.mjs` — concatenates the source in the right order, embeds the frontend and writes `worker.js`.
 - `dist/` — generated `app.js` / `app.css` for debugging (gitignored; the tests read `dist/app.js`).
 - `wrangler.toml` — deploy config for the `crack` D1 database.

@@ -19,71 +19,36 @@
     const user = state.user;
     if (!user) return renderAuth();
     const items = navItems();
-    const mainItems = items.filter(([route]) => route !== "admin");
-    const navHtml = mainItems.map(([route, label, iconName]) => `
-      <button class="nav-item ${state.route === route ? "active" : ""}" data-nav="${route}">
-        ${icon(iconName, 18)}<span>${label}</span>
-      </button>`).join("");
-    const mobileItems = [
-      ["dashboard", "Home", "dashboard"],
-      ["apps", "Apps", "apps"],
-      ["keys", "Keys", "key"],
-      ["profile", "Profile", "user"],
-    ];
-    if (user.role === "professor") mobileItems.push(["admin", "Admin", "shield"]);
-    else mobileItems.push(["logout", "Sign out", "logout"]);
-    const bottomHtml = mobileItems.map(([route, label, iconName]) => `
-      <button class="${state.route === route ? "active" : ""}" data-mobile="${route}">
-        ${icon(iconName, 19)}<span>${label}</span>
-      </button>`).join("");
+    const navHtml = items.map(([route, label, iconName]) => `
+      <a class="nav-link ${state.route === route ? "active" : ""}" href="#/${route}" data-nav="${route}"${state.route === route ? ' aria-current="page"' : ""}>
+        ${icon(iconName, 17)}<span>${label}</span>
+      </a>`).join("");
     $("#app").innerHTML = `
       <div class="app-shell">
-        <aside class="sidebar" id="sidebar">
-          <div class="sidebar-brand">
-            <div class="logo-mark">CL</div>
-            <div><div class="brand-name">CrackLib</div><div class="brand-tag">Control panel</div></div>
-          </div>
-          <div class="nav">
-            <div class="nav-label">Workspace</div>
-            ${navHtml}
-            ${user.role === "professor" ? `<div class="nav-label">Management</div>${items.filter(([r]) => r === "admin").map(([r, l, i]) => `<button class="nav-item ${state.route === r ? "active" : ""}" data-nav="${r}">${icon(i, 18)}<span>${l}</span></button>`).join("")}` : ""}
-          </div>
-          <div class="sidebar-spacer"></div>
-          <div class="sidebar-card">
-            <h4>Need a new key?</h4>
-            <p>Each account can keep two active keys. Old keys can be copied or deleted anytime.</p>
-            <button class="btn btn-sm btn-primary" data-quick-key>${icon("plus", 14)} Generate key</button>
-          </div>
-          <div class="user-card">
-            <div class="avatar">${esc(initials(user.username))}</div>
-            <div class="meta"><div class="name">${esc(user.username)}</div><div class="role">${user.role === "professor" ? "Professor" : "Member"}</div></div>
-            <button class="icon-btn" data-logout title="Sign out" aria-label="Sign out">${icon("logout", 16)}</button>
-          </div>
-        </aside>
-        <div class="main">
-          <header class="topbar">
-            <button class="icon-btn mobile-menu" id="menu-btn" aria-label="Open menu">${icon("menu", 19)}</button>
-            <div><div class="topbar-title" id="topbar-title">Dashboard</div><div class="topbar-crumb" id="topbar-crumb">Workspace / Overview</div></div>
-            <div class="topbar-spacer"></div>
-            <div class="topbar-actions">
+        <header class="topnav">
+          <div class="topnav-inner">
+            <a class="topnav-brand" href="#/dashboard" data-nav="dashboard" aria-label="CrackLib dashboard">
+              <span class="logo-mark">CL</span>
+              <span class="brand-copy"><span class="brand-name">CrackLib</span><span class="brand-tag">Control panel</span></span>
+            </a>
+            <nav class="topnav-links" aria-label="Primary navigation">${navHtml}</nav>
+            <div class="topnav-actions">
               <button class="icon-btn" data-refresh title="Refresh" aria-label="Refresh">${icon("refresh", 17)}</button>
-              <div class="avatar sm" title="${esc(user.username)}">${esc(initials(user.username))}</div>
+              <div class="user-chip" title="${esc(user.username)}">
+                <span class="avatar sm">${esc(initials(user.username))}</span>
+                <span class="meta"><span class="name">${esc(user.username)}</span><span class="role">${user.role === "professor" ? "Professor" : "Member"}</span></span>
+              </div>
+              <button class="icon-btn logout-btn" data-logout title="Sign out" aria-label="Sign out">${icon("logout", 17)}</button>
             </div>
-          </header>
-          <main class="content" id="view"></main>
-        </div>
-      </div>
-      <nav class="bottom-nav">${bottomHtml}</nav>`;
-    $$("[data-nav]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        $("#sidebar")?.classList.remove("open");
-        location.hash = `#/${btn.dataset.nav}`;
-      });
-    });
-    $$("[data-mobile]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if (btn.dataset.mobile === "logout") return doLogout();
-        location.hash = `#/${btn.dataset.mobile}`;
+          </div>
+        </header>
+        <main class="content" id="view"></main>
+        <footer class="site-foot"><span>CrackLib · Native library control</span><span>Secure by default</span></footer>
+      </div>`;
+    $$("[data-nav]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        location.hash = `#/${link.dataset.nav}`;
       });
     });
     $("[data-logout]")?.addEventListener("click", doLogout);
@@ -91,8 +56,6 @@
       routeFromHash();
       toast("Refreshed.", "info");
     });
-    $("[data-quick-key]")?.addEventListener("click", () => generateKey());
-    $("#menu-btn")?.addEventListener("click", () => $("#sidebar")?.classList.toggle("open"));
     updateTopbar();
   }
 
@@ -117,19 +80,19 @@
   function updateTopbar() {
     const route = state.route;
     const titles = {
-      dashboard: ["Dashboard", "Workspace / Overview"],
-      apps: ["Apps", "Workspace / Apps"],
-      keys: ["Keys", "Workspace / Keys"],
-      profile: ["Profile", "Account / Profile"],
-      admin: ["Admin", "Management / Overview"],
+      dashboard: "Dashboard",
+      apps: "Apps",
+      keys: "Keys",
+      profile: "Profile",
+      admin: "Admin",
     };
-    const [title, crumb] = titles[route] || titles.dashboard;
-    const t = $("#topbar-title");
-    const c = $("#topbar-crumb");
-    if (t) t.textContent = title;
-    if (c) c.textContent = crumb;
-    $$(".nav-item[data-nav]").forEach((el) => el.classList.toggle("active", el.dataset.nav === route));
-    $$(".bottom-nav [data-mobile]").forEach((el) => el.classList.toggle("active", el.dataset.mobile === route));
+    const title = titles[route] || titles.dashboard;
+    $$(".nav-link[data-nav]").forEach((el) => {
+      const active = el.dataset.nav === route;
+      el.classList.toggle("active", active);
+      if (active) el.setAttribute("aria-current", "page");
+      else el.removeAttribute("aria-current");
+    });
     document.title = `${title} · CrackLib`;
   }
 
