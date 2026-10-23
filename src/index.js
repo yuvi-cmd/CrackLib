@@ -33,6 +33,8 @@ const ROUTES = [
   { method: "GET", re: /^\/api\/keys$/, auth: "user", handler: keys.list },
   { method: "POST", re: /^\/api\/keys$/, auth: "user", handler: keys.create },
   { method: "POST", re: /^\/api\/keys\/(\d+)\/revoke$/, auth: "user", handler: keys.revoke },
+  { method: "POST", re: /^\/api\/keys\/(\d+)\/reveal$/, auth: "user", handler: keys.reveal },
+  { method: "DELETE", re: /^\/api\/keys\/(\d+)$/, auth: "user", handler: keys.remove },
 
   { method: "GET", re: /^\/api\/professor\/users$/, auth: "professor", handler: professor.listUsers },
   { method: "GET", re: /^\/api\/professor\/users\/(\d+)$/, auth: "professor", handler: professor.userDetail },

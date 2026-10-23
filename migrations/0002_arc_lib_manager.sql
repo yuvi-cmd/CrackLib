@@ -78,6 +78,7 @@ CREATE TABLE user_keys (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   key_hash TEXT NOT NULL UNIQUE,
   key_prefix TEXT NOT NULL,
+  key_value TEXT,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
   created_at TEXT NOT NULL,
   revoked_at TEXT,

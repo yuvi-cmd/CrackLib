@@ -38,6 +38,22 @@ export async function bootApp({ path = "/dashboard", routes = {} }) {
   globalThis.location = location;
   globalThis.history = history;
 
+  class FormDataPolyfill {
+    constructor(form) {
+      this.values = new Map();
+      if (!form || typeof form.querySelectorAll !== "function") return;
+      for (const field of form.querySelectorAll("input, select, textarea")) {
+        if (!field.name) continue;
+        this.values.set(field.name, field.value ?? "");
+      }
+    }
+
+    get(name) {
+      return this.values.has(name) ? this.values.get(name) : null;
+    }
+  }
+  globalThis.FormData = FormDataPolyfill;
+
   const calls = [];
   const handlers = new Map(Object.entries(routes));
 

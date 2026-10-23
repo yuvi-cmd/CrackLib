@@ -628,6 +628,8 @@ function activityLabel(action) {
     "app.delete": "Application deleted",
     "key.create": "Unique key generated",
     "key.revoke": "Unique key revoked",
+    "key.copy": "Unique key copied",
+    "key.delete": "Unique key deleted",
     "password.change": "Password changed",
     "professor.setup": "Professor console created",
     "professor.bootstrap": "Default professor console created",
@@ -759,8 +761,9 @@ function openAppModal(app = null) {
   const editing = Boolean(app);
   openModal({
     title: editing ? "Edit application" : "Add application",
-    body: `<form id="app-form" class="space-y-4">
+    body: `<form id="app-form" class="space-y-4" novalidate>
       <input type="hidden" name="id" value="${app ? app.id : ""}" />
+      <p id="app-form-error" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700" role="alert"></p>
       <label class="block">
         <span class="label">Display name <span class="normal-case tracking-normal text-slate-400">(optional)</span></span>
         <input class="input" name="app_name" maxlength="64" value="${esc(app?.app_name || "")}" placeholder="My game" />
@@ -774,7 +777,7 @@ function openAppModal(app = null) {
         <label class="block">
           <span class="label">Target library (.so)</span>
           <input class="input font-mono" name="lib_name" maxlength="128" value="${esc(app?.lib_name || "")}" placeholder="libgame.so" required />
-          <span class="hint">The native client hooks this library inside the target app.</span>
+          <span class="hint">File name only. .so is added automatically if you forget it.</span>
         </label>
         <label class="block">
           <span class="label">Status</span>
@@ -783,12 +786,12 @@ function openAppModal(app = null) {
       </div>
       <label class="block">
         <span class="label">Replacement URL</span>
-        <input class="input" name="url" type="url" maxlength="2048" value="${esc(app?.url || "")}" placeholder="https://example.com/libgame.so" required />
-        <span class="hint">The resolve API sends this URL to the native client, which replaces the app's download URL with it. HTTPS is required unless explicitly allowed by the server.</span>
+        <input class="input" name="url" type="text" inputmode="url" autocomplete="off" maxlength="2048" value="${esc(app?.url || "")}" placeholder="https://example.com/libgame.so" required />
+        <span class="hint">The resolve API sends this URL to the native client, which replaces the app's download URL with it. HTTPS is required; if you omit it, https:// is added automatically.</span>
       </label>
     </form>`,
     footer: `<button class="btn-secondary" type="button" data-action="close-modal">Cancel</button>
-      <button class="btn-primary" type="submit" form="app-form">${editing ? "Save changes" : "Add application"}</button>`,
+      <button class="btn-primary" type="submit" form="app-form" data-action="app-submit">${editing ? "Save changes" : "Add application"}</button>`,
   });
 }
 
@@ -840,7 +843,7 @@ async function loadKeys() {
           <div class="min-w-0">
             <span class="eyebrow">Key access</span>
             <h2 class="mt-1 text-2xl font-semibold tracking-tight text-slate-950">${active} of ${max} active</h2>
-            <p class="mt-1 text-xs text-slate-500">Only the prefix is stored for display. Full keys are shown once.</p>
+            <p class="mt-1 text-xs text-slate-500">Copy a key whenever you need it. Delete keys you no longer use.</p>
           </div>
           <button class="btn-primary w-full sm:w-auto" data-action="keys-generate" ${full ? "disabled" : ""}>${icon("plus", "h-4 w-4")} Generate key</button>
         </div>
@@ -859,21 +862,24 @@ async function loadKeys() {
           ${
             items.length
               ? `<div class="hidden table-wrap md:block"><table class="data-table">
-                  <thead><tr><th>Key prefix</th><th>Status</th><th>Created</th><th>Last used</th><th class="text-right">Action</th></tr></thead>
+                  <thead><tr><th>Key prefix</th><th>Status</th><th>Created</th><th>Last used</th><th class="text-right">Actions</th></tr></thead>
                   <tbody>${items
                     .map(
                       (item) => `<tr>
                         <td class="font-mono text-xs font-semibold text-slate-800">${esc(item.key_prefix)}…</td>
-                        <td>${statusBadge(item.status)}</td>
+                        <td>
+                          <div class="space-y-1">
+                            ${statusBadge(item.status)}
+                            ${item.status === "revoked" && item.revoked_at ? `<p class="text-[11px] text-slate-400">${esc(fmtShort(item.revoked_at))}</p>` : ""}
+                          </div>
+                        </td>
                         <td class="whitespace-nowrap text-xs text-slate-500">${esc(fmt(item.created_at))}</td>
                         <td class="whitespace-nowrap text-xs text-slate-500">${esc(item.last_used_at ? fmt(item.last_used_at) : "Never")}</td>
                         <td>
-                          <div class="flex justify-end">
-                            ${
-                              item.status === "active"
-                                ? `<button class="btn-secondary btn-sm text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke</button>`
-                                : `<span class="text-xs text-slate-400">${esc(item.revoked_at ? fmt(item.revoked_at) : "—")}</span>`
-                            }
+                          <div class="flex justify-end gap-1">
+                            ${item.can_copy ? `<button class="icon-btn" data-action="key-copy" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}" title="Copy key" aria-label="Copy key">${icon("copy", "h-4 w-4")}</button>` : ""}
+                            ${item.status === "active" ? `<button class="btn-secondary btn-sm text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke</button>` : ""}
+                            <button class="icon-btn icon-btn-danger" data-action="key-delete" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}" title="Delete key" aria-label="Delete key">${icon("trash", "h-4 w-4")}</button>
                           </div>
                         </td>
                       </tr>`,
@@ -900,13 +906,12 @@ async function loadKeys() {
                           <dd class="mt-1 text-xs text-slate-600">${esc(item.last_used_at ? fmtShort(item.last_used_at) : "Never")}</dd>
                         </div>
                       </dl>
-                      <div class="mt-3">
-                        ${
-                          item.status === "active"
-                            ? `<button class="btn-secondary btn-sm w-full text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke key</button>`
-                            : `<p class="text-center text-[11px] text-slate-400">${esc(item.revoked_at ? `Revoked ${fmtShort(item.revoked_at)}` : "Revoked")}</p>`
-                        }
+                      <div class="mt-3 flex flex-wrap gap-2">
+                        ${item.can_copy ? `<button class="btn-secondary btn-sm flex-1" data-action="key-copy" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">${icon("copy", "h-3.5 w-3.5")} Copy key</button>` : ""}
+                        ${item.status === "active" ? `<button class="btn-secondary btn-sm flex-1 text-rose-600" data-action="key-revoke" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">Revoke key</button>` : ""}
+                        <button class="btn-secondary btn-sm flex-1 text-rose-600" data-action="key-delete" data-id="${item.id}" data-prefix="${esc(item.key_prefix)}">${icon("trash", "h-3.5 w-3.5")} Delete key</button>
                       </div>
+                      ${item.status !== "active" && item.revoked_at ? `<p class="mt-2 text-center text-[11px] text-slate-400">Revoked ${esc(fmtShort(item.revoked_at))}</p>` : ""}
                     </article>`,
                   )
                   .join("")}</div>`
@@ -918,10 +923,10 @@ async function loadKeys() {
           <section class="surface p-5">
             <h2 class="section-title">Key safety</h2>
             <ul class="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-500">
-              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} The full key is shown only once.</li>
+              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Copy the full key anytime from this page.</li>
               <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Maximum ${max} active keys per account.</li>
-              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Revocation takes effect immediately.</li>
-              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Never embed keys in public builds.</li>
+              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Revocation and deletion take effect immediately.</li>
+              <li class="flex gap-2">${icon("check", "h-4 w-4 shrink-0 text-emerald-600")} Delete unused keys to free a slot.</li>
             </ul>
           </section>
           <section class="surface p-5">
@@ -946,9 +951,9 @@ async function generateKey() {
     openModal({
       title: "Your new key",
       body: `<div class="space-y-4">
-        <div class="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-800">
-          ${icon("alert", "h-4 w-4 shrink-0")}
-          <p>Copy this key now. It cannot be shown again.</p>
+        <div class="flex gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs leading-relaxed text-emerald-800">
+          ${icon("check", "h-4 w-4 shrink-0")}
+          <p>Your key is ready. You can copy it again anytime from the Keys page.</p>
         </div>
         <div class="key-box" id="new-key-box">${esc(data.key.key)}</div>
         <button class="btn-primary w-full" data-action="copy-text" data-copy="${esc(data.key.key)}">${icon("copy", "h-4 w-4")} Copy key</button>
@@ -1617,10 +1622,30 @@ async function handleRegister(form) {
   }
 }
 
+function normalizeUrlInput(value) {
+  let url = String(value || "").trim();
+  if (!url) return "";
+  if (url.startsWith("//")) return `https:${url}`;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) return `https://${url}`;
+  return url;
+}
+
+function normalizeLibInput(value) {
+  const lib = String(value || "").trim();
+  if (!lib) return "";
+  if (/\.so$/i.test(lib)) return `${lib.slice(0, -3)}.so`;
+  return `${lib}.so`;
+}
+
 async function handleAppForm(form) {
   const button = formSubmitButton(form);
   const data = new FormData(form);
   const id = String(data.get("id") || "");
+  const errorBox = $("#app-form-error");
+  if (errorBox) {
+    errorBox.textContent = "";
+    errorBox.classList.add("hidden");
+  }
   setBusy(button, true);
   try {
     await api(id ? `/api/apps/${id}` : "/api/apps", {
@@ -1628,14 +1653,24 @@ async function handleAppForm(form) {
       body: {
         app_name: String(data.get("app_name") || "").trim() || null,
         package_name: String(data.get("package_name") || "").trim(),
-        lib_name: String(data.get("lib_name") || "").trim(),
-        url: String(data.get("url") || "").trim(),
+        lib_name: normalizeLibInput(data.get("lib_name")),
+        url: normalizeUrlInput(data.get("url")),
       },
     });
     closeModal();
+    if (!id) {
+      cache.apps.q = "";
+      cache.apps.page = 1;
+      const search = $("#app-search");
+      if (search) search.value = "";
+    }
     toast(id ? "Application updated." : "Application added.", "ok");
     loadApps();
   } catch (error) {
+    if (errorBox) {
+      errorBox.textContent = error.message;
+      errorBox.classList.remove("hidden");
+    }
     toast(error.message, "err");
   } finally {
     setBusy(button, false);
@@ -1773,6 +1808,14 @@ document.addEventListener("click", (event) => {
     case "close-modal":
       closeModal(false);
       break;
+    case "app-submit": {
+      event.preventDefault();
+      const form = $("#app-form");
+      if (!form) break;
+      if (typeof form.requestSubmit === "function") form.requestSubmit();
+      else form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      break;
+    }
     case "confirm-yes":
       closeModal(true);
       break;
@@ -1844,6 +1887,30 @@ document.addEventListener("click", (event) => {
         try {
           await api(`/api/keys/${el.dataset.id}/revoke`, { method: "POST" });
           toast("Key revoked.", "ok");
+          loadKeys();
+        } catch (error) {
+          toast(error.message, "err");
+        }
+      });
+      break;
+    }
+    case "key-copy":
+      runAction(async () => {
+        const result = await api(`/api/keys/${el.dataset.id}/reveal`, { method: "POST" });
+        await copyText(result.key.key);
+      });
+      break;
+    case "key-delete": {
+      const prefix = el.dataset.prefix || "this key";
+      void confirmModal({
+        title: "Delete key?",
+        message: `Delete ${prefix}…? This removes it permanently and native clients using it will stop working.`,
+        confirmText: "Delete key",
+      }).then(async (confirmed) => {
+        if (!confirmed) return;
+        try {
+          await api(`/api/keys/${el.dataset.id}`, { method: "DELETE" });
+          toast("Key deleted.", "ok");
           loadKeys();
         } catch (error) {
           toast(error.message, "err");

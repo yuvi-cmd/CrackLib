@@ -103,20 +103,28 @@ Create/update body:
 
 Validation: package must match Android package syntax; URL must be `https`
 (unless `ALLOW_HTTP_URLS=true`), must not contain credentials, and must not
-point to a private IP literal (unless `ALLOW_PRIVATE_URLS=true`); lib name must
-end in `.so` and contain no path separators. Duplicate package per user → `409`.
+point to a private IP literal (unless `ALLOW_PRIVATE_URLS=true`). A URL without
+a scheme gets `https://` automatically, and a lib name without the extension
+gets `.so` appended. Duplicate package per user → `409`.
 
 ## Keys (owner only)
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/keys` | List keys (prefix/status/timestamps only) |
-| POST | `/api/keys` | Generate (returns full key once) |
+| GET | `/api/keys` | List keys (prefix/status/timestamps + `can_copy`) |
+| POST | `/api/keys` | Generate (returns the full key) |
 | POST | `/api/keys/:id/revoke` | Revoke |
+| POST | `/api/keys/:id/reveal` | Return the full key for copying |
+| DELETE | `/api/keys/:id` | Delete key (active or revoked) |
 
 ```json
 {"success":true,"key":{"id":1,"key":"ARC-...","key_prefix":"ARC-AbCd","created_at":"..."}}
 ```
+
+List items include `can_copy: true` when the server has copyable key material.
+`reveal` returns `{"success":true,"key":{"id":1,"key":"ARC-..."}}`; keys created
+before copy support return `409 KEY_NOT_STORED` and should be deleted and
+regenerated. Deleting an active key frees a slot immediately.
 
 Limit: third active key → `409 KEY_LIMIT_REACHED`.
 

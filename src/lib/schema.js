@@ -47,6 +47,7 @@ const SCHEMA_STATEMENTS = [
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     key_hash TEXT NOT NULL UNIQUE,
     key_prefix TEXT NOT NULL,
+    key_value TEXT,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
     created_at TEXT NOT NULL,
     revoked_at TEXT,
@@ -135,6 +136,18 @@ async function migrateLegacyTables(env) {
   await env.DB.batch(statements.map((sql) => env.DB.prepare(sql)));
 }
 
+async function ensureKeyValueColumn(env) {
+  const columns = await tableColumns(env, "user_keys");
+  if (columns.has("key_value")) return;
+  try {
+    await env.DB.prepare("ALTER TABLE user_keys ADD COLUMN key_value TEXT").run();
+  } catch (err) {
+    if (!/duplicate column|already exists/i.test(String(err && err.message))) {
+      throw err;
+    }
+  }
+}
+
 async function initialize(env) {
   if (!env || !env.DB) {
     throw new ApiError(500, "DB_NOT_READY", "Database binding is missing.");
@@ -142,6 +155,7 @@ async function initialize(env) {
   try {
     await migrateLegacyTables(env);
     await env.DB.batch(SCHEMA_STATEMENTS.map((sql) => env.DB.prepare(sql)));
+    await ensureKeyValueColumn(env);
   } catch (err) {
     console.error(
       "schema_init_failed",

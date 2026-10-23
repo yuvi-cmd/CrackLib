@@ -12,8 +12,8 @@ deployment configuration in one repository.
 
 ## Features
 
-- User dashboard: apps CRUD, unique keys (max 2), password change, recent
-  activity.
+- User dashboard: apps CRUD, unique keys (max 2) with repeat copy and delete,
+  password change, recent activity.
 - Professor panel: user search/details, suspend/reactivate, revoke all keys,
   per-user audit history, referral creation and lifecycle, one default referral.
 - Referral-gated registration with atomic slot reservation.
@@ -122,7 +122,12 @@ route to match your account.
    printf '%s' "$KEY_PEPPER" | npm run wrangler -- secret put KEY_PEPPER
    printf '%s' "$PASSWORD_PEPPER" | npm run wrangler -- secret put PASSWORD_PEPPER
    printf '%s' "$IP_PEPPER" | npm run wrangler -- secret put IP_PEPPER
+   printf '%s' "$KEY_VAULT_SECRET" | npm run wrangler -- secret put KEY_VAULT_SECRET
    ```
+
+   `KEY_VAULT_SECRET` encrypts the copyable key material at rest. It is
+   optional; without it (and without `KEY_PEPPER`) new keys are still copyable
+   but stored unencrypted.
 
    Login works without peppers: passwords use salted PBKDF2 and API keys are
    high-entropy SHA-256 hashes. Peppers are defense-in-depth only. If you set
@@ -166,6 +171,7 @@ route to match your account.
 | --- | --- | --- |
 | `PROFESSOR_SETUP_TOKEN` | secret, optional | One-time professor provisioning token; not needed for `admin` bootstrap |
 | `KEY_PEPPER` | secret, optional | Extra pepper for stored API key hashes |
+| `KEY_VAULT_SECRET` | secret, optional | AES-GCM key for the copyable key material (falls back to `KEY_PEPPER`) |
 | `PASSWORD_PEPPER` | secret, optional | Extra pepper for PBKDF2 password hashes |
 | `IP_PEPPER` | secret, optional | Extra pepper for hashed IP rate-limit buckets |
 | `APP_ORIGIN` | var | Expected browser origin for mutation checks |
@@ -321,7 +327,10 @@ recent security-relevant activity remain available to the professor.
 
 - Never commit `.dev.vars`, `.env`, API tokens, passwords, or key files.
 - Referral codes are invite codes, not secrets; one default is enforced in SQL.
-- API keys are shown once and stored only as SHA-256 hashes (optional pepper).
-- A copied key can be reused until revoked; device binding is out of scope.
+- API keys are verified against SHA-256 hashes (optional pepper). A separate
+  copy is stored so the owner can copy the key again; set `KEY_VAULT_SECRET` to
+  encrypt it at rest. Without a vault or pepper secret, that copy is plaintext.
+- A copied key can be reused until revoked or deleted; device binding is out of
+  scope.
 - Rotate any credential that has been pasted into chat or logs before pushing
   this repository.

@@ -5,6 +5,8 @@ PROFESSOR_SETUP_TOKEN=dev-setup-token-change-me
 KEY_PEPPER=
 PASSWORD_PEPPER=
 IP_PEPPER=
+# Optional: encrypt the copyable key material stored for the Keys page.
+KEY_VAULT_SECRET=
 APP_ORIGIN=http://localhost:8787
 COOKIE_SECURE=auto
 ALLOW_DEFAULT_PROFESSOR=true

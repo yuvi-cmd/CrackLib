@@ -56,7 +56,14 @@ export function validateReferralInput(value) {
 }
 
 export function validatePackageName(value) {
-  const pkg = String(value ?? "").trim();
+  let pkg = String(value ?? "").trim().replace(/^package\s*[:=]\s*/i, "").trim();
+  if (
+    pkg.length >= 2 &&
+    ((pkg.startsWith('"') && pkg.endsWith('"')) ||
+      (pkg.startsWith("'") && pkg.endsWith("'")))
+  ) {
+    pkg = pkg.slice(1, -1).trim();
+  }
   if (!pkg || pkg.length > 255 || !PACKAGE_RE.test(pkg)) {
     bad("Package name must look like com.example.game.");
   }
@@ -64,8 +71,10 @@ export function validatePackageName(value) {
 }
 
 export function validateLibName(value) {
-  const lib = String(value ?? "").trim();
-  if (!LIB_RE.test(lib) || lib.includes("..") || lib.startsWith(".")) {
+  let lib = String(value ?? "").trim();
+  if (/\.so$/i.test(lib)) lib = `${lib.slice(0, -3)}.so`;
+  else lib = `${lib}.so`;
+  if (!lib || !LIB_RE.test(lib) || lib.includes("..") || lib.startsWith(".")) {
     bad("Library name must be a file name ending in .so, e.g. libarc.so.");
   }
   return lib;
@@ -110,14 +119,16 @@ function isPrivateHost(hostname) {
 }
 
 export function validateUrl(value, env = {}) {
-  const raw = String(value ?? "").trim();
+  let raw = String(value ?? "").trim();
   if (!raw || raw.length > 2048) bad("URL is required and must be at most 2048 characters.");
+  if (raw.startsWith("//")) raw = raw.slice(2);
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) raw = `https://${raw}`;
 
   let parsed;
   try {
     parsed = new URL(raw);
   } catch {
-    bad("Enter a valid absolute URL.");
+    bad("Enter a valid URL, for example https://example.com/libgame.so.");
   }
 
   const allowHttp = String(env.ALLOW_HTTP_URLS || "false").toLowerCase() === "true";

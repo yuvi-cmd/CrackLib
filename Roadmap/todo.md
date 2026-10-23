@@ -37,10 +37,10 @@ Status legend: `[ ]` pending, `[~]` in progress, `[x]` done and verified.
 
 ## Phase 5 — Keys
 
-- [x] CSPRNG key generation, one-time display, hash storage
+- [x] CSPRNG key generation, hash verification, copyable key vault
 - [x] Atomic max-2-active enforcement
-- [x] Revoke + last-used tracking
-- [x] UI: keys tab, copy, revoke confirmation
+- [x] Revoke, delete + last-used tracking
+- [x] UI: keys tab, repeat copy, revoke/delete confirmation
 
 ## Phase 6 — Professor panels
 

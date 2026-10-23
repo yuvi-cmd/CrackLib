@@ -7,12 +7,15 @@ import {
   generateUniqueKey,
   keyPrefix,
   hashUniqueKey,
+  sealUniqueKey,
+  openUniqueKey,
 } from "../lib/keys.js";
 
 export async function list({ env, session }) {
   requireAuth(session);
   const rows = await env.DB.prepare(
-    `SELECT id, key_prefix, status, created_at, revoked_at, last_used_at
+    `SELECT id, key_prefix, status, created_at, revoked_at, last_used_at,
+            (key_value IS NOT NULL) AS can_copy
        FROM user_keys WHERE user_id = ?
       ORDER BY created_at DESC`,
   )
@@ -26,6 +29,7 @@ export async function list({ env, session }) {
     created_at: row.created_at,
     revoked_at: row.revoked_at,
     last_used_at: row.last_used_at,
+    can_copy: Boolean(row.can_copy),
   }));
 
   return json({
@@ -44,14 +48,15 @@ export async function create({ request, env, session }) {
 
   const key = generateUniqueKey();
   const hash = await hashUniqueKey(env, key);
+  const sealed = await sealUniqueKey(env, key);
   const now = new Date().toISOString();
 
   const result = await env.DB.prepare(
-    `INSERT INTO user_keys (user_id, key_hash, key_prefix, status, created_at)
-     SELECT ?1, ?2, ?3, 'active', ?4
-      WHERE (SELECT COUNT(*) FROM user_keys WHERE user_id = ?1 AND status = 'active') < ?5`,
+    `INSERT INTO user_keys (user_id, key_hash, key_prefix, key_value, status, created_at)
+     SELECT ?1, ?2, ?3, ?4, 'active', ?5
+      WHERE (SELECT COUNT(*) FROM user_keys WHERE user_id = ?1 AND status = 'active') < ?6`,
   )
-    .bind(session.user.id, hash, keyPrefix(key), now, MAX_ACTIVE_KEYS)
+    .bind(session.user.id, hash, keyPrefix(key), sealed, now, MAX_ACTIVE_KEYS)
     .run();
 
   if (!result.meta.changes) {
@@ -73,7 +78,7 @@ export async function create({ request, env, session }) {
         status: "active",
         created_at: now,
       },
-      note: "Store this key now. It cannot be displayed again.",
+      note: "You can copy this key again from the Keys page.",
     },
     201,
   );
@@ -98,6 +103,69 @@ export async function revoke({ request, env, session, params }) {
   if (!result.meta.changes) fail(404, "NOT_FOUND", "Active key not found.");
 
   await writeAudit(env, session.user.id, "key.revoke", "key", id, {});
+
+  return json({ success: true });
+}
+
+function parseKeyId(value) {
+  const id = Number.parseInt(value, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    fail(404, "NOT_FOUND", "Key not found.");
+  }
+  return id;
+}
+
+export async function reveal({ request, env, session, params }) {
+  requireAuth(session);
+  requireCsrf(request, session);
+  assertSameOrigin(request, env);
+
+  const id = parseKeyId(params[1]);
+  const row = await env.DB.prepare(
+    `SELECT id, key_prefix, key_value, status
+       FROM user_keys WHERE id = ? AND user_id = ?`,
+  )
+    .bind(id, session.user.id)
+    .first();
+  if (!row) fail(404, "NOT_FOUND", "Key not found.");
+
+  const key = await openUniqueKey(env, row.key_value);
+  if (!key) {
+    fail(
+      409,
+      "KEY_NOT_STORED",
+      "The copy for this key is not available. Delete it and generate a new key.",
+    );
+  }
+
+  await writeAudit(env, session.user.id, "key.copy", "key", id, {
+    key_prefix: row.key_prefix,
+  });
+
+  return json({ success: true, key: { id, key } });
+}
+
+export async function remove({ request, env, session, params }) {
+  requireAuth(session);
+  requireCsrf(request, session);
+  assertSameOrigin(request, env);
+
+  const id = parseKeyId(params[1]);
+  const row = await env.DB.prepare(
+    `SELECT key_prefix, status FROM user_keys WHERE id = ? AND user_id = ?`,
+  )
+    .bind(id, session.user.id)
+    .first();
+  if (!row) fail(404, "NOT_FOUND", "Key not found.");
+
+  await env.DB.prepare("DELETE FROM user_keys WHERE id = ? AND user_id = ?")
+    .bind(id, session.user.id)
+    .run();
+
+  await writeAudit(env, session.user.id, "key.delete", "key", id, {
+    key_prefix: row.key_prefix,
+    was_active: row.status === "active",
+  });
 
   return json({ success: true });
 }

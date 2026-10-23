@@ -42,9 +42,12 @@ resolution immediately.
 ## Unique keys
 
 - Maximum **2 active** keys per user, enforced atomically in SQLite/D1.
-- Keys are generated with the platform CSPRNG and shown **once**.
-- Only a SHA-256 hash (plus optional server pepper) is stored; list APIs expose a prefix.
-- Revocation is immediate; revoked keys stop resolving.
+- Keys are generated with the platform CSPRNG.
+- A SHA-256 hash (plus optional server pepper) verifies keys; a copyable copy is
+  stored separately and sealed with AES-GCM when a vault secret is configured.
+- List APIs expose a prefix, a `can_copy` flag, and a reveal endpoint that
+  returns the owner's full key.
+- Revocation and deletion are immediate; revoked or deleted keys stop resolving.
 - `last_used_at` is updated on successful resolution (throttled to once/minute).
 
 ## Professor

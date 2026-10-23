@@ -35,6 +35,8 @@ import {
   generateUniqueKey,
   isKeyFormatValid,
   keyPrefix,
+  sealUniqueKey,
+  openUniqueKey,
 } from "../src/lib/keys.js";
 
 const env = { PBKDF2_ITERATIONS: "10000", PASSWORD_PEPPER: "test-pepper", KEY_PEPPER: "test-key-pepper" };
@@ -117,6 +119,20 @@ test("unique keys match the resolver format", () => {
   assert.equal(isKeyFormatValid(`${key}!`), false);
 });
 
+test("key vault seals and opens copyable keys", async () => {
+  const key = generateUniqueKey();
+  const plain = await sealUniqueKey({}, key);
+  assert.equal(plain, key);
+  assert.equal(await openUniqueKey({}, plain), key);
+
+  const sealed = await sealUniqueKey({ KEY_VAULT_SECRET: "vault-secret" }, key);
+  assert.notEqual(sealed, key);
+  assert.match(sealed, /^enc:v1:/);
+  assert.equal(await openUniqueKey({ KEY_VAULT_SECRET: "vault-secret" }, sealed), key);
+  assert.equal(await openUniqueKey({ KEY_VAULT_SECRET: "wrong-secret" }, sealed), null);
+  assert.equal(await openUniqueKey({}, sealed), null);
+});
+
 test("username validation", () => {
   assert.equal(validateUsername("  user_1  "), "user_1");
   assert.throws(() => validateUsername("ab"), /3-24/);
@@ -135,10 +151,13 @@ test("password policy", () => {
 
 test("package, library and app name validation", () => {
   assert.equal(validatePackageName("com.example.game"), "com.example.game");
+  assert.equal(validatePackageName(" package:com.example.game "), "com.example.game");
+  assert.equal(validatePackageName('"com.example.game"'), "com.example.game");
   assert.throws(() => validatePackageName("nodot"), /package/i);
   assert.throws(() => validatePackageName("com..double"), /package/i);
   assert.equal(validateLibName("libarc.so"), "libarc.so");
-  assert.throws(() => validateLibName("libarc"), /\.so/);
+  assert.equal(validateLibName("libarc"), "libarc.so");
+  assert.equal(validateLibName("libarc.SO"), "libarc.so");
   assert.throws(() => validateLibName("../libarc.so"), /\.so/);
   assert.equal(validateAppName(" My Game ", "fallback"), "My Game");
   assert.equal(validateAppName("", "com.example.game"), "com.example.game");
@@ -146,6 +165,8 @@ test("package, library and app name validation", () => {
 
 test("URL validation blocks insecure and private targets", () => {
   assert.equal(validateUrl("https://cdn.example.com/lib.so"), "https://cdn.example.com/lib.so");
+  assert.equal(validateUrl("cdn.example.com/lib.so"), "https://cdn.example.com/lib.so");
+  assert.equal(validateUrl("//cdn.example.com/lib.so"), "https://cdn.example.com/lib.so");
   assert.throws(() => validateUrl("http://cdn.example.com/lib.so"), /https/);
   assert.throws(() => validateUrl("ftp://cdn.example.com/lib.so"), /https/);
   assert.throws(() => validateUrl("https://localhost/lib.so"), /private/);

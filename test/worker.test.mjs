@@ -310,6 +310,11 @@ test("worker end-to-end against an in-memory D1-compatible database", async () =
   const list = expect(listResponse, 200, "list keys");
   assert.equal(list.active_count, 2);
   assert.equal(list.items.some((item) => "key" in item), false);
+  assert.equal(list.items.every((item) => item.can_copy === true), true);
+
+  const copyResponse = await user.request(`/api/keys/${firstKey.id}/reveal`, { method: "POST" });
+  const copyData = expect(copyResponse, 200, "copy key");
+  assert.equal(copyData.key.key, firstKey.key);
 
   const good = await resolve(env, firstKey.key, "com.arc.demo");
   const goodData = expect(good, 200, "resolve valid");
@@ -404,6 +409,13 @@ test("worker end-to-end against an in-memory D1-compatible database", async () =
   const deleteApp = await user.request(`/api/apps/${app.id}`, { method: "DELETE" });
   expect(deleteApp, 200, "delete app");
   expect(await resolve(env, secondKey.key, "com.arc.demo"), 404, "deleted app resolve");
+
+  const deleteKey = await user.request(`/api/keys/${secondKey.id}`, { method: "DELETE" });
+  expect(deleteKey, 200, "delete key");
+  expect(await resolve(env, secondKey.key, "com.arc.demo"), 401, "deleted key rejected");
+  const replacementKey = await user.request("/api/keys", { method: "POST" });
+  const replacement = expect(replacementKey, 201, "new key after delete").key;
+  assert.match(replacement.key, /^ARC-/);
 
   const logout = await user.request("/api/auth/logout", { method: "POST" });
   expect(logout, 200, "logout");

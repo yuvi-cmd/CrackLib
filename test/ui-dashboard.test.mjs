@@ -47,6 +47,7 @@ test("user dashboard, apps, keys and settings render", async () => {
             created_at: "2026-02-01T10:00:00.000Z",
             last_used_at: null,
             revoked_at: null,
+            can_copy: true,
           },
         ],
         active_count: 1,
@@ -74,6 +75,8 @@ test("user dashboard, apps, keys and settings render", async () => {
   assert.ok(document.querySelector(".key-mobile-item"));
   assert.match(document.querySelector(".key-mobile-item").textContent, /ARC-AbCdEfGh/);
   assert.ok(document.querySelector(".key-mobile-item [data-action='key-revoke']"));
+  assert.ok(document.querySelector(".key-mobile-item [data-action='key-copy']"));
+  assert.ok(document.querySelector(".key-mobile-item [data-action='key-delete']"));
 
   await go("/settings");
   await waitFor(() => document.querySelector("#password-form"));

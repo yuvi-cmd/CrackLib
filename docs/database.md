@@ -78,6 +78,7 @@ Indexes: `user_id`, `expires_at`.
 | user_id | INTEGER FK | `ON DELETE CASCADE` |
 | key_hash | TEXT | unique SHA-256 + optional pepper |
 | key_prefix | TEXT | display only |
+| key_value | TEXT | copyable key, AES-GCM sealed when a vault/pepper secret is set |
 | status | TEXT | `active` / `revoked` |
 | created_at, revoked_at, last_used_at | TEXT | |
 
@@ -126,8 +127,8 @@ expired sessions, and audit entries older than one year.
 
 - Deleting a user (not exposed in the UI) cascades keys, apps, sessions;
   audit actor becomes NULL.
-- Users/apps/keys are normally soft-managed: apps can be deleted, keys revoked,
-  users suspended.
+- Users/apps/keys are normally soft-managed: apps can be deleted, keys revoked
+  or deleted, users suspended.
 - Referral codes are never hard-deleted; they are disabled/revoked to preserve
   registration history.
 
@@ -142,8 +143,10 @@ expired sessions, and audit entries older than one year.
 
 - Passwords: `pbkdf2_sha256$<iterations>$<salt_b64url>$<hash_b64url>`.
 - Session tokens: 32 random bytes, stored as SHA-256 hex.
-- API keys: `ARC-` + 32 base64url chars, stored as SHA-256 hex of
-  `KEY_PEPPER + key` when a pepper is configured.
+- API keys: `ARC-` + 32 base64url chars, verified with SHA-256 hex of
+  `KEY_PEPPER + key` when a pepper is configured. A copy for the owner's
+  "copy key" action is stored in `key_value`, sealed with AES-GCM when
+  `KEY_VAULT_SECRET` (or `KEY_PEPPER`) is configured.
 
 ## Automatic initialization
 
@@ -151,5 +154,6 @@ A fresh/empty D1 database is initialized by the Worker on the first API
 request. The initializer uses only `CREATE TABLE/INDEX IF NOT EXISTS`, so it
 does not delete data. If legacy tables exist, conflicting tables (`users`,
 `sessions`, `apps`, `audit_logs`) are renamed to `legacy_*` and preserved
-before the new schema is created. The destructive `0002` migration is only for
-an intentional clean reset.
+before the new schema is created. Existing databases also get the
+`user_keys.key_value` column automatically. The destructive `0002` migration is
+only for an intentional clean reset.
