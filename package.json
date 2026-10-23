@@ -19,7 +19,10 @@
     "test:worker": "node --test test/worker.test.mjs",
     "test:ui": "node --test test/ui-*.test.mjs",
     "test:api": "node scripts/integration-test.mjs",
-    "release": "npm run css:build && node ./node_modules/wrangler/bin/wrangler.js d1 migrations apply crack --remote && node ./node_modules/wrangler/bin/wrangler.js deploy"
+    "release": "npm run css:build && node ./node_modules/wrangler/bin/wrangler.js d1 migrations apply crack --remote && node ./node_modules/wrangler/bin/wrangler.js deploy",
+    "build:standalone": "node standalone/build.mjs",
+    "test:standalone": "node standalone/test-local.mjs && node standalone/test-ui.mjs && node standalone/test-compat.mjs",
+    "deploy:standalone": "node ./node_modules/wrangler/bin/wrangler.js deploy -c standalone/wrangler.toml"
   },
   "devDependencies": {
     "linkedom": "^0.18.14",

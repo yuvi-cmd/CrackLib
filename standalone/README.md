@@ -86,6 +86,20 @@ Errors use `{ "success": false, "error": "CODE", "message": "..." }`.
 - Change `admin/admin123` immediately. Set `ALLOW_DEFAULT_PROFESSOR=false` after creating your own professor to stop bootstrap creation.
 - Set `PROFESSOR_SETUP_TOKEN` if you want the one-time `/api/setup/professor` endpoint instead of the default account.
 
+## Tests
+
+From the repository root:
+
+```bash
+node standalone/test-local.mjs   # backend + auto SQL (in-memory D1)
+node standalone/test-ui.mjs      # DOM rendering (linkedom)
+node standalone/test-compat.mjs  # existing legacy schema/data compatibility
+```
+
+Or `npm run test:standalone`. `test-ui.mjs` uses `linkedom` from the parent
+`node_modules`; `test-compat.mjs` reuses `../src/lib/crypto.js` and the legacy
+migration so it proves the new Worker can run against the existing database.
+
 ## Rebuild
 
 After editing the files in `src/`:
