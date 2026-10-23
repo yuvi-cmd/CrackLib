@@ -6,7 +6,7 @@ const state = {
 };
 
 const cache = {
-  apps: { q: "", page: 1, items: [], total: 0 },
+  apps: { q: "", page: 1, items: [], total: 0, requestId: 0 },
   users: { q: "", page: 1, items: [], total: 0 },
   referrals: { page: 1, items: [], total: 0 },
 };
@@ -613,6 +613,7 @@ async function renderOverview() {
       </div>
     </div>`;
   } catch (error) {
+    if (requestId !== cache.apps.requestId) return;
     if (document.body.contains(target)) target.innerHTML = errorPanel(error.message);
   }
 }
@@ -670,20 +671,32 @@ function renderApps() {
   loadApps();
 }
 
-async function loadApps() {
+async function loadApps({ optimistic = null } = {}) {
   const target = $("#apps-area");
   if (!target) return;
   target.innerHTML = `<div class="surface">${loadingRows(5)}</div>`;
   const query = cache.apps.q;
   const page = cache.apps.page;
+  const requestId = ++cache.apps.requestId;
   try {
     const data = await api(
       `/api/apps?q=${encodeURIComponent(query)}&page=${page}&limit=10`,
     );
-    if (!document.body.contains(target) || query !== cache.apps.q || page !== cache.apps.page) return;
-    cache.apps.items = data.items || [];
-    cache.apps.total = data.total || 0;
-    const items = data.items || [];
+    if (
+      !document.body.contains(target) ||
+      requestId !== cache.apps.requestId ||
+      query !== cache.apps.q ||
+      page !== cache.apps.page
+    )
+      return;
+    let items = data.items || [];
+    if (optimistic) {
+      const index = items.findIndex((item) => String(item.id) === String(optimistic.id));
+      if (index >= 0) items[index] = optimistic;
+      else items = [optimistic, ...items];
+    }
+    cache.apps.items = items;
+    cache.apps.total = Math.max(Number(data.total || 0), items.length);
     target.innerHTML = `<div class="surface overflow-hidden">
       ${
         items.length
@@ -750,7 +763,7 @@ async function loadApps() {
               .join("")}</div>`
           : emptyState("package", "No applications yet", "Add your first package to start resolving libraries.")
       }
-      ${pager(data.total || 0, data.page || 1, data.limit || 10, "apps-page")}
+      ${pager(cache.apps.total, data.page || 1, data.limit || 10, "apps-page")}
     </div>`;
   } catch (error) {
     if (document.body.contains(target)) target.innerHTML = errorPanel(error.message);
@@ -763,7 +776,7 @@ function openAppModal(app = null) {
     title: editing ? "Edit application" : "Add application",
     body: `<form id="app-form" class="space-y-4" novalidate>
       <input type="hidden" name="id" value="${app ? app.id : ""}" />
-      <p id="app-form-error" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700" role="alert"></p>
+      <p id="app-form-error" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700" role="alert" tabindex="-1"></p>
       <label class="block">
         <span class="label">Display name <span class="normal-case tracking-normal text-slate-400">(optional)</span></span>
         <input class="input" name="app_name" maxlength="64" value="${esc(app?.app_name || "")}" placeholder="My game" />
@@ -787,7 +800,7 @@ function openAppModal(app = null) {
       <label class="block">
         <span class="label">Replacement URL</span>
         <input class="input" name="url" type="text" inputmode="url" autocomplete="off" maxlength="2048" value="${esc(app?.url || "")}" placeholder="https://example.com/libgame.so" required />
-        <span class="hint">The resolve API sends this URL to the native client, which replaces the app's download URL with it. HTTPS is required; if you omit it, https:// is added automatically.</span>
+        <span class="hint">The resolve API sends this URL to the native client, which replaces the app's download URL with it. HTTP and HTTPS are supported; if you omit the scheme, https:// is added automatically.</span>
       </label>
     </form>`,
     footer: `<button class="btn-secondary" type="button" data-action="close-modal">Cancel</button>
@@ -1648,7 +1661,7 @@ async function handleAppForm(form) {
   }
   setBusy(button, true);
   try {
-    await api(id ? `/api/apps/${id}` : "/api/apps", {
+    const result = await api(id ? `/api/apps/${id}` : "/api/apps", {
       method: id ? "PUT" : "POST",
       body: {
         app_name: String(data.get("app_name") || "").trim() || null,
@@ -1665,11 +1678,15 @@ async function handleAppForm(form) {
       if (search) search.value = "";
     }
     toast(id ? "Application updated." : "Application added.", "ok");
-    loadApps();
+    loadApps({ optimistic: result?.app || null });
   } catch (error) {
     if (errorBox) {
       errorBox.textContent = error.message;
       errorBox.classList.remove("hidden");
+      if (typeof errorBox.scrollIntoView === "function") {
+        errorBox.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
+      if (typeof errorBox.focus === "function") errorBox.focus({ preventScroll: true });
     }
     toast(error.message, "err");
   } finally {

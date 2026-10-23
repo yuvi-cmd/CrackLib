@@ -10,3 +10,7 @@ KEY_VAULT_SECRET=
 APP_ORIGIN=http://localhost:8787
 COOKIE_SECURE=auto
 ALLOW_DEFAULT_PROFESSOR=true
+
+# Native clients often use http:// or LAN hosts; set false for public HTTPS only.
+ALLOW_HTTP_URLS=true
+ALLOW_PRIVATE_URLS=true

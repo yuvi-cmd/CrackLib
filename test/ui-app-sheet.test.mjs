@@ -82,3 +82,94 @@ test("app actions open sheets without desktop table dependencies", async () => {
   assert.equal(body.lib_name, "libnew.so");
   assert.equal(body.url, "https://cdn.example.com/libnew.so");
 });
+
+test("new app stays visible even when the follow-up list read is stale", async () => {
+  const user = {
+    id: 2,
+    username: "neo",
+    role: "user",
+    status: "active",
+    created_at: "2026-01-01T00:00:00.000Z",
+  };
+  let apps = [];
+  let stale = false;
+
+  const { window, document } = await bootApp({
+    path: "/apps",
+    routes: {
+      "GET /api/auth/me": { user, csrf_token: "csrf-token", max_active_keys: 2 },
+      "GET /api/apps?q=&page=1&limit=10": () => ({
+        items: stale ? [] : apps,
+        total: stale ? 0 : apps.length,
+        page: 1,
+        limit: 10,
+      }),
+      "POST /api/apps": () => {
+        const app = {
+          id: 11,
+          app_name: "Stale Read App",
+          package_name: "com.example.stale",
+          lib_name: "libstale.so",
+          url: "http://10.0.0.5/libstale.so",
+          status: "active",
+          updated_at: "2026-02-01T10:00:00.000Z",
+        };
+        apps = [app];
+        stale = true;
+        return { success: true, app };
+      },
+    },
+  });
+
+  await waitFor(() => document.body.textContent.includes("No applications yet"));
+  click(window, document, '[data-action="app-add"]');
+  await waitFor(() => document.querySelector("#app-form"));
+  document.querySelector('#app-form [name="app_name"]').value = "Stale Read App";
+  document.querySelector('#app-form [name="package_name"]').value = "com.example.stale";
+  document.querySelector('#app-form [name="lib_name"]').value = "lib/arm64-v8a/libstale.so";
+  document.querySelector('#app-form [name="url"]').value = "http://10.0.0.5/libstale.so";
+  document.querySelector("#app-form").dispatchEvent(
+    new window.Event("submit", { bubbles: true, cancelable: true }),
+  );
+
+  await waitFor(() => document.body.textContent.includes("Stale Read App"));
+  assert.equal(document.body.textContent.includes("No applications yet"), false);
+  assert.match(document.querySelector(".app-mobile-item").textContent, /libstale\.so/);
+});
+
+test("app form shows the validation message inside the open sheet", async () => {
+  const user = {
+    id: 2,
+    username: "neo",
+    role: "user",
+    status: "active",
+    created_at: "2026-01-01T00:00:00.000Z",
+  };
+
+  const { window, document } = await bootApp({
+    path: "/apps",
+    routes: {
+      "GET /api/auth/me": { user, csrf_token: "csrf-token", max_active_keys: 2 },
+      "GET /api/apps?q=&page=1&limit=10": { items: [], total: 0, page: 1, limit: 10 },
+      "POST /api/apps": {
+        status: 400,
+        data: { success: false, error: "VALIDATION_ERROR", message: "URL must use https://." },
+      },
+    },
+  });
+
+  await waitFor(() => document.body.textContent.includes("No applications yet"));
+  click(window, document, '[data-action="app-add"]');
+  await waitFor(() => document.querySelector("#app-form"));
+  document.querySelector('#app-form [name="package_name"]').value = "com.example.badurl";
+  document.querySelector('#app-form [name="lib_name"]').value = "libbad.so";
+  document.querySelector('#app-form [name="url"]').value = "http://example.com/libbad.so";
+  document.querySelector("#app-form").dispatchEvent(
+    new window.Event("submit", { bubbles: true, cancelable: true }),
+  );
+
+  await waitFor(() => document.querySelector("#app-form-error")?.textContent.includes("https://"));
+  const errorBox = document.querySelector("#app-form-error");
+  assert.equal(errorBox.classList.contains("hidden"), false);
+  assert.ok(document.querySelector("#app-form"));
+});

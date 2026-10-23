@@ -158,7 +158,10 @@ test("package, library and app name validation", () => {
   assert.equal(validateLibName("libarc.so"), "libarc.so");
   assert.equal(validateLibName("libarc"), "libarc.so");
   assert.equal(validateLibName("libarc.SO"), "libarc.so");
-  assert.throws(() => validateLibName("../libarc.so"), /\.so/);
+  assert.equal(validateLibName("lib/arm64-v8a/libil2cpp.so"), "libil2cpp.so");
+  assert.equal(validateLibName("../libarc.so"), "libarc.so");
+  assert.equal(validateLibName("C:\\libs\\libarc.SO"), "libarc.so");
+  assert.throws(() => validateLibName("lib/"), /\.so/);
   assert.equal(validateAppName(" My Game ", "fallback"), "My Game");
   assert.equal(validateAppName("", "com.example.game"), "com.example.game");
 });

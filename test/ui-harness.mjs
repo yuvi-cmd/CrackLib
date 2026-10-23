@@ -83,7 +83,9 @@ export async function bootApp({ path = "/dashboard", routes = {} }) {
     });
   };
 
-  await import("../public/assets/app.js");
+  const appUrl = new URL("../public/assets/app.js", import.meta.url);
+  appUrl.searchParams.set("v", `${Date.now()}-${Math.random()}`);
+  await import(appUrl.href);
 
   return {
     window,

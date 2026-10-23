@@ -178,8 +178,8 @@ route to match your account.
 | `PBKDF2_ITERATIONS` | var | Password KDF work factor, default `100000` |
 | `SESSION_TTL_SECONDS` | var | Session lifetime, default 7 days |
 | `COOKIE_SECURE` | var | `auto`, `true`, or `false`; use `auto`/`true` in production |
-| `ALLOW_HTTP_URLS` | var | Allow `http://` app URLs (default `false`) |
-| `ALLOW_PRIVATE_URLS` | var | Allow private/local URL hosts (default `false`) |
+| `ALLOW_HTTP_URLS` | var | Allow `http://` app URLs (default `false`; `wrangler.toml` sets `true` for native clients) |
+| `ALLOW_PRIVATE_URLS` | var | Allow private/local URL hosts (default `false`; `wrangler.toml` sets `true` for LAN targets) |
 | `ALLOW_DEFAULT_PROFESSOR` | var | Allow first-login `admin` / `admin123` bootstrap (default `true`) |
 
 `APP_ORIGIN` empty means "derive from the request URL". Set it explicitly in

@@ -102,10 +102,12 @@ Create/update body:
 ```
 
 Validation: package must match Android package syntax; URL must be `https`
-(unless `ALLOW_HTTP_URLS=true`), must not contain credentials, and must not
-point to a private IP literal (unless `ALLOW_PRIVATE_URLS=true`). A URL without
-a scheme gets `https://` automatically, and a lib name without the extension
-gets `.so` appended. Duplicate package per user → `409`.
+unless `ALLOW_HTTP_URLS=true` (the included `wrangler.toml` enables it for
+native clients), must not contain credentials, and must not point to a private
+IP literal unless `ALLOW_PRIVATE_URLS=true` (also enabled in `wrangler.toml`
+for LAN targets). A URL without a scheme gets `https://` automatically. A lib
+name may be a path; only the file name is stored, and `.so` is appended if
+missing. Duplicate package per user → `409`.
 
 ## Keys (owner only)
 

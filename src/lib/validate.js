@@ -72,6 +72,7 @@ export function validatePackageName(value) {
 
 export function validateLibName(value) {
   let lib = String(value ?? "").trim();
+  lib = lib.split(/[\\/]/).pop() || "";
   if (/\.so$/i.test(lib)) lib = `${lib.slice(0, -3)}.so`;
   else lib = `${lib}.so`;
   if (!lib || !LIB_RE.test(lib) || lib.includes("..") || lib.startsWith(".")) {
