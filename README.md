@@ -1,6 +1,6 @@
 # CrackLib · Premium Panel
 
-A single-file Cloudflare Worker website with a hand-written light premium UI, a small JSON backend and **automatic D1 schema creation**. No framework, no build step required to deploy (the built `worker.js` is committed).
+A single-file Cloudflare Worker website with a hand-written premium midnight UI, a small JSON backend and **automatic D1 schema creation**. No framework, no build step required to deploy (the built `worker.js` is committed).
 
 ## Project structure
 

@@ -30,6 +30,11 @@
           </div>
         </div>
         ${bannerAdmin()}
+        <div class="status-strip">
+          <div class="status-item"><span class="status-pulse"></span><div><strong>Resolver online</strong><span>Edge worker · D1</span></div></div>
+          <div class="status-item">${icon("shield", 15)}<div><strong>Keys protected</strong><span>Encrypted at rest</span></div></div>
+          <div class="status-item">${icon("fingerprint", 15)}<div><strong>Session secure</strong><span>HttpOnly · SameSite</span></div></div>
+        </div>
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-icon">${icon("apps", 18)}</div><div class="stat-value">${s.apps}</div><div class="stat-label">Registered apps</div><div class="stat-foot">Package-level library mappings</div></div>
           <div class="stat-card"><div class="stat-icon cyan">${icon("key", 18)}</div><div class="stat-value">${s.active_keys}<span class="muted-2" style="font-size:15px;font-weight:600"> / ${s.max_active_keys}</span></div><div class="stat-label">Active keys</div><div class="stat-foot">${s.active_keys >= s.max_active_keys ? "Limit reached" : `${s.max_active_keys - s.active_keys} slot${s.max_active_keys - s.active_keys === 1 ? "" : "s"} free`}</div></div>

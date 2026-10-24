@@ -29,6 +29,14 @@
     server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7h.01M7 16h.01"/>',
     smartphone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
     lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    zap: '<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18z"/>',
+    terminal: '<path d="m5 7 5 5-5 5"/><path d="M13 17h6"/>',
+    layers: '<path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/>',
+    database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/>',
+    fingerprint: '<path d="M12 10a2 2 0 0 0-2 2c0 3-1 5-1 5"/><path d="M8 5.5A7 7 0 0 1 19 12c0 3-1 6-2 7"/><path d="M5 8a7 7 0 0 1 3-2.5"/><path d="M12 14c0 3-1 5-1 5"/><path d="M16 12c0 3-.5 6-2 8"/><path d="M5 12a7 7 0 0 1 1-4"/>',
+    code: '<path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/>',
+    arrowUpRight: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
   };
 
   function icon(name, size = 18) {

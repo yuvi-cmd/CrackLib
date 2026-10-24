@@ -26,6 +26,12 @@
               <div class="auth-point"><span class="tick">${icon("check", 13)}</span><span>Two active keys per account, copyable at any time.</span></div>
               <div class="auth-point"><span class="tick">${icon("check", 13)}</span><span>Professor tools for users, referrals and audit history.</span></div>
             </div>
+            <div class="auth-preview">
+              <div class="preview-top"><span class="dots"><i></i><i></i><i></i></span><span>resolve · edge</span></div>
+              <pre><span class="k">POST</span> /api/v1/resolve
+{ <span class="s">"pkg"</span>: <span class="s">"com.example.game"</span> }
+<span class="ok">200 OK</span> · libarc.so → ready</pre>
+            </div>
           </div>
           <div class="auth-foot">CrackLib · Built for speed, privacy and clean mobile workflows.</div>
         </section>

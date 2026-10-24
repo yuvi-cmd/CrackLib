@@ -69,13 +69,21 @@ new Script(js, { filename: "assets/app.js" });
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="0" stop-color="#c4b5fd"/>
+      <stop offset=".45" stop-color="#8b5cf6"/>
       <stop offset="1" stop-color="#22d3ee"/>
     </linearGradient>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="#070b15"/>
-  <rect x="6" y="6" width="52" height="52" rx="14" fill="url(#g)" opacity=".18"/>
-  <path d="M23 22h18v6H29v14h12v6H23z" fill="url(#g)"/>
+  <rect width="64" height="64" rx="16" fill="#05060b"/>
+  <rect x="5" y="5" width="54" height="54" rx="15" fill="url(#g)" opacity=".16"/>
+  <rect x="5.5" y="5.5" width="53" height="53" rx="14.5" fill="none" stroke="url(#g)" stroke-opacity=".5"/>
+  <rect x="14" y="14" width="36" height="36" rx="11" fill="url(#g)"/>
+  <rect x="14" y="14" width="36" height="18" rx="11" fill="url(#s)"/>
+  <path d="M25 23h16v5H30v10h11v5H25z" fill="#080b14" fill-opacity=".82"/>
 </svg>`;
 
 const assets = {

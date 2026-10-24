@@ -33,6 +33,7 @@
             </a>
             <nav class="topnav-links" aria-label="Primary navigation">${navHtml}</nav>
             <div class="topnav-actions">
+              <span class="live-pill"><i></i>Online</span>
               <button class="icon-btn" data-refresh title="Refresh" aria-label="Refresh">${icon("refresh", 17)}</button>
               <div class="user-chip" title="${esc(user.username)}">
                 <span class="avatar sm">${esc(initials(user.username))}</span>
@@ -43,7 +44,7 @@
           </div>
         </header>
         <main class="content" id="view"></main>
-        <footer class="site-foot"><span>CrackLib · Native library control</span><span>Secure by default</span></footer>
+        <footer class="site-foot"><span>CrackLib · Native library control</span><span class="row">${icon("lock", 12)} Secure by default</span></footer>
       </div>`;
     $$("[data-nav]").forEach((link) => {
       link.addEventListener("click", (event) => {
