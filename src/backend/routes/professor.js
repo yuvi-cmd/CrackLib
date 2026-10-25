@@ -2,14 +2,20 @@
 
 async function professorOverview({ env, session }) {
   requireProfessor(session);
-  const [users, activeUsers, apps, keys, referrals, recent] = await Promise.all([
+  const now = new Date().toISOString();
+  const [users, activeUsers, premiumUsers, apps, keys, referrals, recent] = await Promise.all([
     env.DB.prepare("SELECT COUNT(*) AS total FROM users").first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE status = 'active'").first(),
+    env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM users WHERE role = 'professor' OR (premium_until IS NOT NULL AND premium_until > ?)",
+    )
+      .bind(now)
+      .first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM apps").first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM user_keys WHERE status = 'active'").first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM referral_codes").first(),
     env.DB.prepare(
-      `SELECT u.id, u.username, u.role, u.status, u.created_at,
+      `SELECT u.id, u.username, u.role, u.status, u.premium_until, u.created_at,
               (SELECT COUNT(*) FROM apps a WHERE a.user_id = u.id) AS app_count
          FROM users u ORDER BY u.created_at DESC LIMIT 6`,
     ).all(),
@@ -19,11 +25,12 @@ async function professorOverview({ env, session }) {
     stats: {
       users: Number(users?.total || 0),
       active_users: Number(activeUsers?.total || 0),
+      premium_users: Number(premiumUsers?.total || 0),
       apps: Number(apps?.total || 0),
       active_keys: Number(keys?.total || 0),
       referrals: Number(referrals?.total || 0),
     },
-    recent_users: recent.results || [],
+    recent_users: (recent.results || []).map(userView),
   });
 }
 
@@ -98,6 +105,7 @@ async function deleteUser({ request, env, session, params }) {
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
     env.DB.prepare("DELETE FROM user_keys WHERE user_id = ?").bind(id),
     env.DB.prepare("DELETE FROM apps WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM resolve_usage WHERE user_id = ?").bind(id),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id),
   ]);
   return json({ success: true, deleted_user_id: id });
@@ -145,6 +153,45 @@ async function revokeUserKeys({ request, env, session, params }) {
     .run();
   await writeAudit(env, session.user.id, "user.revoke_keys", "user", id, { username: user.username, revoked: Number(result.meta.changes || 0) });
   return json({ success: true, revoked: Number(result.meta.changes || 0) });
+}
+
+async function grantPremium({ request, env, session, params }) {
+  requireProfessor(session);
+  requireCsrf(request, session);
+  assertSameOrigin(request, env);
+  const id = parseId(params[1]);
+  const user = await loadTargetUser(env, id);
+  const body = await readPayload(request, 4 * 1024);
+  const days = validatePremiumDays(body.days);
+  const now = new Date();
+  const current = await env.DB.prepare("SELECT premium_until FROM users WHERE id = ?").bind(id).first();
+  const currentExpiry = current?.premium_until ? new Date(current.premium_until) : null;
+  const base = currentExpiry && Number.isFinite(currentExpiry.getTime()) && currentExpiry.getTime() > now.getTime()
+    ? currentExpiry
+    : now;
+  const premiumUntil = new Date(base.getTime() + days * 86400000).toISOString();
+  await env.DB.prepare("UPDATE users SET premium_until = ?, updated_at = ? WHERE id = ?")
+    .bind(premiumUntil, now.toISOString(), id)
+    .run();
+  await writeAudit(env, session.user.id, "premium.grant", "user", id, {
+    username: user.username,
+    days,
+    premium_until: premiumUntil,
+  });
+  return json({ success: true, premium: true, premium_until: premiumUntil, days });
+}
+
+async function revokePremium({ request, env, session, params }) {
+  requireProfessor(session);
+  requireCsrf(request, session);
+  assertSameOrigin(request, env);
+  const id = parseId(params[1]);
+  const user = await loadTargetUser(env, id);
+  await env.DB.prepare("UPDATE users SET premium_until = NULL, updated_at = ? WHERE id = ?")
+    .bind(new Date().toISOString(), id)
+    .run();
+  await writeAudit(env, session.user.id, "premium.revoke", "user", id, { username: user.username });
+  return json({ success: true, premium: false, premium_until: null });
 }
 
 async function professorDeadhand({ env, session }) {

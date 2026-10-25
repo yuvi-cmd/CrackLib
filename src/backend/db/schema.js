@@ -24,6 +24,7 @@ const SCHEMA_SQL = [
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'professor')),
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+    premium_until TEXT,
     referral_code_id INTEGER REFERENCES referral_codes(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -79,6 +80,14 @@ const SCHEMA_SQL = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_audit_actor_time ON audit_logs(actor_user_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS resolve_usage (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_resolve_usage_day ON resolve_usage(day)`,
   `CREATE TABLE IF NOT EXISTS rate_limits (
     bucket TEXT PRIMARY KEY,
     count INTEGER NOT NULL,
@@ -147,6 +156,16 @@ async function ensureKeyValueColumn(env) {
   }
 }
 
+async function ensureUserPremiumColumn(env) {
+  const columns = await tableColumns(env, "users");
+  if (columns.has("premium_until")) return;
+  try {
+    await env.DB.prepare("ALTER TABLE users ADD COLUMN premium_until TEXT").run();
+  } catch (err) {
+    if (!/duplicate column|already exists/i.test(String(err && err.message))) throw err;
+  }
+}
+
 async function ensureDefaultProfessor(env) {
   if (String(env.ALLOW_DEFAULT_PROFESSOR ?? "true").toLowerCase() === "false") return;
   const existing = await env.DB.prepare("SELECT id FROM users WHERE role = 'professor' LIMIT 1").first();
@@ -199,6 +218,7 @@ async function initialize(env) {
   await migrateLegacyTables(env);
   await env.DB.batch(SCHEMA_SQL.map((sql) => env.DB.prepare(sql)));
   await ensureKeyValueColumn(env);
+  await ensureUserPremiumColumn(env);
   await ensureDefaultProfessor(env);
   await ensureDefaultReferral(env);
 }

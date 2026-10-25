@@ -30,6 +30,14 @@ async function appCreate({ request, env, session }) {
   const appName = validateAppName(body.app_name, packageName);
   const url = validateUrl(body.url, env);
   const libName = validateLibName(body.lib_name);
+  if (!isPremiumUser(session.user)) {
+    const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM apps WHERE user_id = ?")
+      .bind(session.user.id)
+      .first();
+    if (Number(count?.total || 0) >= FREE_APP_LIMIT) {
+      fail(403, "FREE_APP_LIMIT", `Free plan allows up to ${FREE_APP_LIMIT} apps. Upgrade to Premium for unlimited apps.`);
+    }
+  }
   const now = new Date().toISOString();
   let result;
   try {

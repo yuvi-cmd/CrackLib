@@ -16,16 +16,22 @@
     }
     state.pendingApp = null;
     state.apps = items;
+    const premium = Boolean(state.user?.premium || state.user?.role === "professor");
+    const appLimit = premium ? null : state.config?.free_app_limit ?? 3;
+    const atLimit = appLimit !== null && state.apps.length >= appLimit;
     view.innerHTML = `
       <div class="page">
         <div class="page-head">
           <div><div class="page-eyebrow">Workspace</div><h1 class="page-title">Apps</h1><p class="page-sub">Register a package and point it at the native library the client should load.</p></div>
-          <div class="page-actions"><button class="btn btn-primary" data-new-app>${icon("plus", 15)} Add app</button></div>
+          <div class="page-actions">${atLimit
+            ? `<button class="btn btn-primary" data-nav="premium">${icon("crown", 15)} Upgrade for more apps</button>`
+            : `<button class="btn btn-primary" data-new-app>${icon("plus", 15)} Add app</button>`}</div>
         </div>
         <div class="toolbar">
           <div class="search">${icon("search", 16)}<input class="input" id="app-search" placeholder="Search package or app name…" autocomplete="off"></div>
-          <span class="muted tiny" id="app-count">${state.apps.length} app${state.apps.length === 1 ? "" : "s"}</span>
+          <span class="muted tiny" id="app-count">${state.apps.length}${appLimit !== null ? ` / ${appLimit}` : ""} app${state.apps.length === 1 ? "" : "s"}${premium ? " · unlimited" : ""}</span>
         </div>
+        ${atLimit ? `<div class="premium-inline-note">${icon("crown", 15)}<span>Free plan app limit reached. <b>Upgrade to Premium</b> for unlimited apps.</span><button class="btn btn-sm btn-primary" data-nav="premium">Go Premium</button></div>` : ""}
         <div id="apps-list"></div>
       </div>`;
     const list = $("#apps-list");
@@ -35,7 +41,7 @@
       const items = q
         ? state.apps.filter((app) => `${app.app_name || ""} ${app.package_name}`.toLowerCase().includes(q))
         : state.apps;
-      $("#app-count").textContent = `${items.length} app${items.length === 1 ? "" : "s"}`;
+      $("#app-count").textContent = `${items.length}${appLimit !== null ? ` / ${appLimit}` : ""} app${items.length === 1 ? "" : "s"}${premium ? " · unlimited" : ""}`;
       if (!items.length) {
         list.innerHTML = `<div class="empty"><div class="empty-icon">${icon("apps", 24)}</div><h3>${q ? "No matches" : "No apps yet"}</h3><p>${q ? "Try a different package or app name." : "Add your first package and map it to a native library."}</p>${q ? "" : `<button class="btn btn-primary" data-new-app>${icon("plus", 15)} Add your first app</button>`}</div>`;
         bindAppActions(list);
@@ -67,6 +73,7 @@
     };
     search.addEventListener("input", debounce(() => paint(search.value), 120));
     $("[data-new-app]", view)?.addEventListener("click", () => openAppModal());
+    $$("[data-nav]", view).forEach((btn) => btn.addEventListener("click", () => navigate(btn.dataset.nav)));
     paint();
   }
 

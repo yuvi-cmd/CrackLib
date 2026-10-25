@@ -169,17 +169,26 @@ await test("auto schema + public config", async () => {
   assert.equal(res.data.success, true);
   assert.equal(res.data.default_referral_code, "ARC-2026");
   assert.equal(res.data.default_referral_valid, true);
+  assert.equal(res.data.free_app_limit, 3);
+  assert.equal(res.data.free_daily_resolve_limit, 3);
+  assert.equal(res.data.premium_contact, "Yuvicodes");
+  assert.equal(res.data.premium_telegram_url, "https://t.me/Yuvicodes");
+  assert.deepEqual(res.data.premium_plans.map((plan) => plan.price_inr), [199, 399]);
+  assert.deepEqual(res.data.premium_plans.map((plan) => plan.days), [15, 45]);
   const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all();
   const names = tables.results.map((row) => row.name);
-  for (const table of ["users", "sessions", "user_keys", "apps", "referral_codes", "audit_logs", "rate_limits"]) {
+  for (const table of ["users", "sessions", "user_keys", "apps", "referral_codes", "audit_logs", "rate_limits", "resolve_usage"]) {
     assert.ok(names.includes(table), `missing table ${table}`);
   }
+  const userColumns = await env.DB.prepare("PRAGMA table_info(users)").all();
+  assert.ok(userColumns.results.some((column) => column.name === "premium_until"), "missing users.premium_until");
 });
 
 await test("admin login", async () => {
   const res = await call("/api/auth/login", { method: "POST", body: { username: "admin", password: "admin123" }, jar: admin });
   assert.equal(res.status, 200);
   assert.equal(res.data.user.role, "professor");
+  assert.equal(res.data.user.premium, true);
   assert.ok(res.data.csrf_token);
   assert.ok(admin.get("arc_session"));
   assert.equal(admin.get("arc_csrf"), res.data.csrf_token);
@@ -189,6 +198,7 @@ await test("session me", async () => {
   const res = await call("/api/auth/me", { jar: admin });
   assert.equal(res.status, 200);
   assert.equal(res.data.user.username, "admin");
+  assert.equal(res.data.user.premium, true);
 });
 
 await test("register with default referral", async () => {
@@ -200,6 +210,8 @@ await test("register with default referral", async () => {
   assert.equal(res.status, 201);
   assert.equal(res.data.user.username, "testuser");
   assert.equal(res.data.user.role, "user");
+  assert.equal(res.data.user.premium, false);
+  assert.equal(res.data.user.premium_until, null);
   userId = res.data.user.id;
 });
 
@@ -280,6 +292,10 @@ await test("resolve with key", async () => {
   assert.equal(res.data.success, true);
   assert.equal(res.data.libname, "libtest.so");
   assert.equal(res.data.url, "http://192.168.1.5:8080/libtest.so");
+  assert.equal(res.data.premium, false);
+  assert.equal(res.data.daily_limit, 3);
+  assert.equal(res.data.daily_used, 1);
+  assert.equal(res.data.daily_remaining, 2);
 });
 
 await test("resolve by path key", async () => {
@@ -294,6 +310,60 @@ await test("legacy resolve path", async () => {
   assert.equal(res.data.success, true);
 });
 
+await test("free daily resolve limit blocks the fourth request", async () => {
+  const res = await call("/api/v1/resolve", {
+    method: "POST",
+    headers: { authorization: `Bearer ${keyValue}` },
+    body: { pkg: "com.example.game" },
+  });
+  assert.equal(res.status, 429);
+  assert.equal(res.data.error, "FREE_DAILY_LIMIT");
+  assert.equal(res.data.daily_limit, 3);
+  assert.equal(res.data.daily_used, 3);
+  assert.ok(res.data.reset_at);
+});
+
+await test("encrypted free limit returns a sealed error", async () => {
+  const request = await sealRequest("resolve", { key: keyValue, pkg: "com.example.game" });
+  const res = await call("/api/v1/resolve", { method: "POST", body: request });
+  assert.equal(res.status, 200);
+  const inner = await openResponse("resolve", request.id, res.data);
+  assert.equal(inner.success, false);
+  assert.equal(inner.error, "FREE_DAILY_LIMIT");
+  assert.equal(inner.daily_limit, 3);
+  assert.equal(inner.daily_used, 3);
+  assert.ok(inner.reset_at);
+});
+
+await test("professor can grant premium", async () => {
+  const res = await call(`/api/professor/users/${userId}/premium`, {
+    method: "POST",
+    jar: admin,
+    csrf: admin.get("arc_csrf"),
+    body: { days: 15 },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.premium, true);
+  assert.ok(res.data.premium_until);
+  const extended = await call(`/api/professor/users/${userId}/premium`, {
+    method: "POST",
+    jar: admin,
+    csrf: admin.get("arc_csrf"),
+    body: { days: 15 },
+  });
+  assert.equal(extended.status, 200);
+  assert.equal(
+    new Date(extended.data.premium_until).getTime() - new Date(res.data.premium_until).getTime(),
+    15 * 86400000,
+  );
+  const overview = await call("/api/me/overview", { jar: user });
+  assert.equal(overview.status, 200);
+  assert.equal(overview.data.stats.premium, true);
+  assert.equal(overview.data.stats.app_limit, null);
+  assert.equal(overview.data.stats.daily_resolve_limit, null);
+  assert.equal(overview.data.stats.resolves_remaining, null);
+});
+
 await test("encrypted resolve returns a sealed response", async () => {
   const request = await sealRequest("resolve", { key: keyValue, pkg: "com.example.game" });
   const res = await call("/api/v1/resolve", { method: "POST", body: request });
@@ -304,6 +374,9 @@ await test("encrypted resolve returns a sealed response", async () => {
   assert.equal(inner.success, true);
   assert.equal(inner.libname, "libtest.so");
   assert.equal(inner.url, "http://192.168.1.5:8080/libtest.so");
+  assert.equal(inner.premium, true);
+  assert.equal(inner.daily_limit, null);
+  assert.equal(inner.daily_remaining, null);
 });
 
 await test("encrypted resolve rejects a wrong secret", async () => {
@@ -326,6 +399,69 @@ await test("professor can list users", async () => {
   const res = await call("/api/professor/users", { jar: admin });
   assert.equal(res.status, 200);
   assert.ok(res.data.items.some((item) => item.username === "testuser"));
+});
+
+await test("free app limit blocks the fourth app and premium bypasses it", async () => {
+  const tempJar = new Jar();
+  const registered = await call("/api/auth/register", {
+    method: "POST",
+    body: { username: "applimit", password: "applimit1", referral_code: "ARC-2026" },
+    jar: tempJar,
+  });
+  assert.equal(registered.status, 201);
+  const tempId = registered.data.user.id;
+  for (let index = 0; index < 3; index += 1) {
+    const created = await call("/api/apps", {
+      method: "POST",
+      jar: tempJar,
+      csrf: tempJar.get("arc_csrf"),
+      body: {
+        app_name: `Limit App ${index}`,
+        package_name: `com.example.limit${index}`,
+        lib_name: `liblimit${index}.so`,
+        url: `https://example.com/liblimit${index}.so`,
+      },
+    });
+    assert.equal(created.status, 201);
+  }
+  const blocked = await call("/api/apps", {
+    method: "POST",
+    jar: tempJar,
+    csrf: tempJar.get("arc_csrf"),
+    body: {
+      app_name: "Limit App 4",
+      package_name: "com.example.limit3",
+      lib_name: "liblimit3.so",
+      url: "https://example.com/liblimit3.so",
+    },
+  });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.data.error, "FREE_APP_LIMIT");
+  const granted = await call(`/api/professor/users/${tempId}/premium`, {
+    method: "POST",
+    jar: admin,
+    csrf: admin.get("arc_csrf"),
+    body: { days: 45 },
+  });
+  assert.equal(granted.status, 200);
+  const allowed = await call("/api/apps", {
+    method: "POST",
+    jar: tempJar,
+    csrf: tempJar.get("arc_csrf"),
+    body: {
+      app_name: "Limit App 4",
+      package_name: "com.example.limit3",
+      lib_name: "liblimit3.so",
+      url: "https://example.com/liblimit3.so",
+    },
+  });
+  assert.equal(allowed.status, 201);
+  const deleted = await call(`/api/professor/users/${tempId}`, {
+    method: "DELETE",
+    jar: admin,
+    csrf: admin.get("arc_csrf"),
+  });
+  assert.equal(deleted.status, 200);
 });
 
 await test("suspend user blocks resolve", async () => {
@@ -421,6 +557,32 @@ await test("deadhand toggle blocks resolve and control", async () => {
   const controlReleased = await call("/api/v1/control", { method: "POST", body: controlReleasedRequest });
   const controlReleasedInner = await openResponse("control", controlReleasedRequest.id, controlReleased.data);
   assert.equal(controlReleasedInner.deadhand, false);
+});
+
+await test("professor can revoke premium", async () => {
+  const res = await call(`/api/professor/users/${userId}/premium`, {
+    method: "DELETE",
+    jar: admin,
+    csrf: admin.get("arc_csrf"),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.premium, false);
+  assert.equal(res.data.premium_until, null);
+  const overview = await call("/api/me/overview", { jar: user });
+  assert.equal(overview.status, 200);
+  assert.equal(overview.data.stats.premium, false);
+  assert.equal(overview.data.stats.app_limit, 3);
+  assert.equal(overview.data.stats.daily_resolve_limit, 3);
+  assert.equal(overview.data.stats.resolves_today, 3);
+  assert.equal(overview.data.stats.resolves_remaining, 0);
+});
+
+await test("free usage resets for a new IST day", async () => {
+  await env.DB.prepare("UPDATE resolve_usage SET day = '2000-01-01' WHERE user_id = ?").bind(userId).run();
+  const overview = await call("/api/me/overview", { jar: user });
+  assert.equal(overview.status, 200);
+  assert.equal(overview.data.stats.resolves_today, 0);
+  assert.equal(overview.data.stats.resolves_remaining, 3);
 });
 
 await test("professor can delete a user", async () => {
@@ -521,9 +683,13 @@ await test("static premium light UI is served", async () => {
   assert.match(css.data.raw ?? "", /--bg: #f6f7fb/);
   assert.match(css.data.raw ?? "", /color-scheme: light/);
   assert.match(css.data.raw ?? "", /\.deadhand-card/);
+  assert.match(css.data.raw ?? "", /\.premium-hero/);
+  assert.match(css.data.raw ?? "", /\.premium-plan/);
   const js = await call("/assets/app.js");
   assert.equal(js.status, 200);
   assert.match(js.data.raw ?? "", /renderDashboard/);
+  assert.match(js.data.raw ?? "", /renderPremium/);
+  assert.match(js.data.raw ?? "", /openPremiumContact/);
   assert.match(js.data.raw ?? "", /const \$\$ =/);
   assert.doesNotThrow(() => new vm.Script(js.data.raw ?? ""), "served app.js must be valid JavaScript");
 });

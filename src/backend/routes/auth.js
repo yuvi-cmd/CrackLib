@@ -68,7 +68,12 @@ async function register({ request, env }) {
   const session = await createSession(env, request, userId);
   await writeAudit(env, userId, "register", "user", userId, { referral_code: referral.code });
   return json(
-    { success: true, user: { id: userId, username, role: "user" }, csrf_token: session.csrf, max_active_keys: MAX_ACTIVE_KEYS },
+    {
+      success: true,
+      user: { id: userId, username, role: "user", premium: false, premium_until: null, created_at: now },
+      csrf_token: session.csrf,
+      max_active_keys: MAX_ACTIVE_KEYS,
+    },
     201,
     sessionCookies(request, env, session),
   );
@@ -85,7 +90,7 @@ async function login({ request, env }) {
   }
   await rateLimit(env, `login:user:${username.toLowerCase()}`, 10, 900);
   const user = await env.DB.prepare(
-    `SELECT id, username, password_hash, role, status, created_at FROM users WHERE username = ?`,
+    `SELECT id, username, password_hash, role, status, premium_until, created_at FROM users WHERE username = ?`,
   )
     .bind(username)
     .first();
@@ -99,7 +104,19 @@ async function login({ request, env }) {
   const session = await createSession(env, request, user.id);
   await writeAudit(env, user.id, "login", "user", user.id, {});
   return json(
-    { success: true, user: { id: user.id, username: user.username, role: user.role, created_at: user.created_at }, csrf_token: session.csrf, max_active_keys: MAX_ACTIVE_KEYS },
+    {
+      success: true,
+      user: {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        premium: isPremiumUser(user),
+        premium_until: isPremiumUser(user) && user.role !== "professor" ? user.premium_until || null : null,
+        created_at: user.created_at,
+      },
+      csrf_token: session.csrf,
+      max_active_keys: MAX_ACTIVE_KEYS,
+    },
     200,
     sessionCookies(request, env, session),
   );
@@ -117,7 +134,15 @@ async function me({ env, session }) {
   requireAuth(session);
   return json({
     success: true,
-    user: { id: session.user.id, username: session.user.username, role: session.user.role, created_at: session.user.created_at },
+    user: {
+      id: session.user.id,
+      username: session.user.username,
+      role: session.user.role,
+      status: session.user.status,
+      created_at: session.user.created_at,
+      premium: isPremiumUser(session.user),
+      premium_until: isPremiumUser(session.user) && session.user.role !== "professor" ? session.user.premium_until || null : null,
+    },
     csrf_token: session.csrf,
     max_active_keys: MAX_ACTIVE_KEYS,
   });

@@ -28,11 +28,13 @@ export default {
     const iso = new Date().toISOString();
     const rateCutoff = Math.floor(Date.now() / 1000) - 86400;
     const auditCutoff = new Date(Date.now() - 365 * 86400 * 1000).toISOString();
+    const usageCutoff = istDayKey(new Date(Date.now() - 30 * 86400 * 1000));
     ctx.waitUntil(
       env.DB.batch([
         env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(rateCutoff),
         env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(iso),
         env.DB.prepare("DELETE FROM audit_logs WHERE created_at < ?").bind(auditCutoff),
+        env.DB.prepare("DELETE FROM resolve_usage WHERE day < ?").bind(usageCutoff),
       ]),
     );
   },

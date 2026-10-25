@@ -38,6 +38,8 @@
     code: '<path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/>',
     arrowUpRight: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
     power: '<path d="M12 3v9"/><path d="M6.3 6.6a8 8 0 1 0 11.4 0"/>',
+    crown: '<path d="M4 8l3.5 3L12 5l4.5 6L20 8l-1.5 9h-13L4 8z"/><path d="M6.5 20h11"/>',
+    rocket: '<path d="M14 4c3.5 0 6 2.5 6 6-2.8 3.4-6.1 5.6-9.6 6.8L7 13.4C8.2 9.9 10.6 6.6 14 4z"/><path d="M7 13.4 4 14l1.5-3.2M10.6 17 10 20l3.2-1.5"/><circle cx="15.5" cy="8.5" r="1.4"/>',
   };
 
   function icon(name, size = 18) {

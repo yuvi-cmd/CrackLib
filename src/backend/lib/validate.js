@@ -137,6 +137,14 @@ function escapeLike(value) {
   return String(value ?? "").replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
+function validatePremiumDays(value) {
+  const days = Number(value);
+  if (!Number.isInteger(days) || days < 1 || days > 3650) {
+    bad("Premium duration must be a whole number of days between 1 and 3650.");
+  }
+  return days;
+}
+
 function validateDescription(value) {
   const description = String(value ?? "").trim();
   if (description.length > 200) bad("Description is too long (maximum 200 characters).");

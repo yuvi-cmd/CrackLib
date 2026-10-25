@@ -30,6 +30,8 @@ const ROUTES = [
   ["POST", /^\/api\/professor\/users\/(\d+)\/suspend$/, "professor", suspendUser],
   ["POST", /^\/api\/professor\/users\/(\d+)\/reactivate$/, "professor", reactivateUser],
   ["POST", /^\/api\/professor\/users\/(\d+)\/revoke-keys$/, "professor", revokeUserKeys],
+  ["POST", /^\/api\/professor\/users\/(\d+)\/premium$/, "professor", grantPremium],
+  ["DELETE", /^\/api\/professor\/users\/(\d+)\/premium$/, "professor", revokePremium],
   ["GET", /^\/api\/professor\/referrals$/, "professor", referralsList],
   ["POST", /^\/api\/professor\/referrals$/, "professor", referralCreate],
   ["DELETE", /^\/api\/professor\/referrals\/default$/, "professor", referralClearDefault],

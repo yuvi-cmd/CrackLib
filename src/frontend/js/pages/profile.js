@@ -7,7 +7,13 @@
   async function renderProfile(view) {
     const data = state.user;
     let stats = null;
-    try { stats = (await api("/api/me/overview")).stats; } catch { /* ignore */ }
+    try {
+      stats = (await api("/api/me/overview")).stats;
+      if (stats && typeof stats.premium === "boolean") {
+        state.user.premium = stats.premium;
+        state.user.premium_until = stats.premium_until || null;
+      }
+    } catch { /* ignore */ }
     view.innerHTML = `
       <div class="page">
         <div class="page-head">
@@ -19,12 +25,13 @@
             <div class="card">
               <div class="card-body row" style="gap:16px;padding:22px">
                 <div class="avatar lg">${esc(initials(data.username))}</div>
-                <div class="grow"><div style="font-size:20px;font-weight:720;letter-spacing:-.04em">${esc(data.username)}</div><div class="row" style="margin-top:6px">${roleBadge(data.role)} ${statusBadge(data.status || "active")}</div></div>
+                <div class="grow"><div style="font-size:20px;font-weight:720;letter-spacing:-.04em">${esc(data.username)}</div><div class="row" style="margin-top:6px">${roleBadge(data.role)} ${statusBadge(data.status || "active")} ${data.role === "professor" ? "" : stats?.premium ? '<span class="badge badge-accent">Premium</span>' : '<span class="badge badge-muted">Free</span>'}</div></div>
               </div>
               <div class="card-body" style="padding-top:0">
                 <div class="detail-list">
                   <div class="detail-row"><span class="k">Username</span><span class="v">${esc(data.username)}</span></div>
                   <div class="detail-row"><span class="k">Role</span><span class="v">${data.role === "professor" ? "Professor" : "Member"}</span></div>
+                  <div class="detail-row"><span class="k">Plan</span><span class="v">${stats?.premium ? (data.role === "professor" ? "Professor · unlimited" : `Premium until ${esc(fmtDate(stats.premium_until))}`) : "Free · limited"}</span></div>
                   <div class="detail-row"><span class="k">Member since</span><span class="v">${esc(fmtDate(data.created_at))}</span></div>
                   <div class="detail-row"><span class="k">Account ID</span><span class="v mono">#${esc(data.id)}</span></div>
                 </div>
@@ -50,10 +57,12 @@
               <div class="card-head"><h3>Account summary</h3></div>
               <div class="card-body">
                 <div class="detail-list">
-                  <div class="detail-row"><span class="k">Apps</span><span class="v">${stats ? stats.apps : "—"}</span></div>
+                  <div class="detail-row"><span class="k">Plan</span><span class="v">${data.role === "professor" ? '<span class="badge badge-accent">Professor</span>' : stats?.premium ? '<span class="badge badge-accent">Premium</span>' : '<span class="badge badge-muted">Free</span>'}</span></div>
+                  <div class="detail-row"><span class="k">Apps</span><span class="v">${stats ? `${stats.apps}${stats.app_limit ? ` / ${stats.app_limit}` : " · unlimited"}` : "—"}</span></div>
+                  <div class="detail-row"><span class="k">Resolves today</span><span class="v">${stats ? (stats.premium ? "Unlimited" : `${stats.resolves_today} / ${stats.daily_resolve_limit}`) : "—"}</span></div>
                   <div class="detail-row"><span class="k">Active keys</span><span class="v">${stats ? `${stats.active_keys} / ${stats.max_active_keys}` : "—"}</span></div>
-                  <div class="detail-row"><span class="k">Key limit</span><span class="v">${stats?.max_active_keys || state.config?.max_active_keys || 2} active</span></div>
                 </div>
+                <button class="btn ${stats?.premium ? "" : "btn-primary"} btn-block" style="margin-top:14px" data-nav="premium">${icon("crown", 14)} ${stats?.premium ? "View Premium" : "Upgrade to Premium"}</button>
               </div>
             </div>
             <div class="card">

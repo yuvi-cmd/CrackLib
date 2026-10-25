@@ -48,6 +48,7 @@ const FRONTEND_JS_FILES = [
   "src/frontend/js/pages/dashboard.js",
   "src/frontend/js/pages/apps.js",
   "src/frontend/js/pages/keys.js",
+  "src/frontend/js/pages/premium.js",
   "src/frontend/js/pages/profile.js",
   "src/frontend/js/pages/admin.js",
   "src/frontend/js/core/boot.js",

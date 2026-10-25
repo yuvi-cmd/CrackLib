@@ -3,9 +3,12 @@
 async function overview({ env, session }) {
   requireAuth(session);
   const uid = session.user.id;
-  const [appCount, keyCount, recentApps, activity] = await Promise.all([
+  const premium = isPremiumUser(session.user);
+  const day = istDayKey();
+  const [appCount, keyCount, usage, recentApps, activity] = await Promise.all([
     env.DB.prepare("SELECT COUNT(*) AS total FROM apps WHERE user_id = ?").bind(uid).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM user_keys WHERE user_id = ? AND status = 'active'").bind(uid).first(),
+    env.DB.prepare("SELECT count FROM resolve_usage WHERE user_id = ? AND day = ?").bind(uid, day).first(),
     env.DB.prepare(
       `SELECT id, app_name, package_name, lib_name, url, status, created_at
          FROM apps WHERE user_id = ? ORDER BY created_at DESC LIMIT 3`,
@@ -27,6 +30,13 @@ async function overview({ env, session }) {
       active_keys: Number(keyCount?.total || 0),
       max_active_keys: MAX_ACTIVE_KEYS,
       member_since: session.user.created_at,
+      premium,
+      premium_until: premium ? session.user.premium_until || null : null,
+      app_limit: premium ? null : FREE_APP_LIMIT,
+      resolves_today: premium ? 0 : Number(usage?.count || 0),
+      daily_resolve_limit: premium ? null : FREE_DAILY_RESOLVE_LIMIT,
+      resolves_remaining: premium ? null : Math.max(0, FREE_DAILY_RESOLVE_LIMIT - Number(usage?.count || 0)),
+      usage_day: day,
     },
     recent_apps: recentApps.results || [],
     activity: activity.results || [],

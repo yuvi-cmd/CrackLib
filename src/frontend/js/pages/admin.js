@@ -44,7 +44,8 @@
         <div class="stat-card"><div class="stat-icon">${icon("users", 18)}</div><div class="stat-value">${s.users}</div><div class="stat-label">Total users</div><div class="stat-foot">${s.active_users} active</div></div>
         <div class="stat-card"><div class="stat-icon cyan">${icon("apps", 18)}</div><div class="stat-value">${s.apps}</div><div class="stat-label">Apps</div><div class="stat-foot">Across all accounts</div></div>
         <div class="stat-card"><div class="stat-icon green">${icon("key", 18)}</div><div class="stat-value">${s.active_keys}</div><div class="stat-label">Active keys</div><div class="stat-foot">Resolvable right now</div></div>
-        <div class="stat-card"><div class="stat-icon pink">${icon("ticket", 18)}</div><div class="stat-value">${s.referrals}</div><div class="stat-label">Referral codes</div><div class="stat-foot">Registration capacity</div></div>
+        <div class="stat-card"><div class="stat-icon pink">${icon("crown", 18)}</div><div class="stat-value">${s.premium_users ?? 0}</div><div class="stat-label">Premium users</div><div class="stat-foot">Unlimited access</div></div>
+        <div class="stat-card"><div class="stat-icon cyan">${icon("ticket", 18)}</div><div class="stat-value">${s.referrals}</div><div class="stat-label">Referral codes</div><div class="stat-foot">Registration capacity</div></div>
       </div>
       <div class="split" style="margin-top:16px">
         <div class="card">
@@ -53,7 +54,7 @@
             <table class="table">
               <thead><tr><th>User</th><th>Role</th><th>Apps</th><th>Joined</th></tr></thead>
               <tbody>${(data.recent_users || []).map((u) => `
-                <tr><td><div class="user-cell"><div class="avatar sm">${esc(initials(u.username))}</div><div><div class="name">${esc(u.username)}</div><div class="sub">#${esc(u.id)}</div></div></div></td><td>${roleBadge(u.role)}</td><td>${u.app_count}</td><td class="muted-2">${esc(relativeTime(u.created_at))}</td></tr>`).join("") || `<tr><td colspan="4" class="table-empty">No users yet.</td></tr>`}</tbody>
+                <tr><td><div class="user-cell"><div class="avatar sm">${esc(initials(u.username))}</div><div><div class="name">${esc(u.username)}</div><div class="sub">#${esc(u.id)}</div></div></div></td><td><div class="row wrap" style="gap:5px">${roleBadge(u.role)}${u.role !== "professor" && u.premium ? '<span class="badge badge-accent">Premium</span>' : ""}</div></td><td>${u.app_count}</td><td class="muted-2">${esc(relativeTime(u.created_at))}</td></tr>`).join("") || `<tr><td colspan="4" class="table-empty">No users yet.</td></tr>`}</tbody>
             </table>
           </div>
         </div>
@@ -82,6 +83,7 @@
           <div class="card"><div class="card-head"><h3>Platform health</h3></div><div class="card-body"><div class="detail-list">
             <div class="detail-row"><span class="k">Default referral</span><span class="v">${state.config?.default_referral_code ? esc(state.config.default_referral_code) : "Not set"}</span></div>
             <div class="detail-row"><span class="k">Active users</span><span class="v">${s.active_users} / ${s.users}</span></div>
+            <div class="detail-row"><span class="k">Premium users</span><span class="v">${s.premium_users ?? 0} unlimited</span></div>
             <div class="detail-row"><span class="k">Key coverage</span><span class="v">${s.active_keys} active key${s.active_keys === 1 ? "" : "s"}</span></div>
           </div></div></div>
         </div>
@@ -126,22 +128,42 @@
         <div class="card-head"><h3>Users</h3><span class="muted tiny">${users.length} loaded</span></div>
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Apps</th><th>Keys</th><th>Referral</th><th>Joined</th><th></th></tr></thead>
+            <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Plan</th><th>Apps</th><th>Keys</th><th>Referral</th><th>Joined</th><th></th></tr></thead>
             <tbody>${users.map((u) => `
               <tr>
                 <td><div class="user-cell"><div class="avatar sm">${esc(initials(u.username))}</div><div><div class="name">${esc(u.username)}</div><div class="sub">#${esc(u.id)}</div></div></div></td>
                 <td>${roleBadge(u.role)}</td>
                 <td>${statusBadge(u.status)}</td>
+                <td>${premiumBadge(u)}</td>
                 <td>${u.app_count}</td>
                 <td>${u.active_keys}</td>
                 <td class="mono muted-2">${esc(u.referral_code || "—")}</td>
                 <td class="muted-2">${esc(fmtDate(u.created_at))}</td>
-                <td><div class="actions"><button class="icon-btn" data-user-detail="${u.id}" title="View user" aria-label="View user">${icon("chevron", 15)}</button></div></td>
-              </tr>`).join("") || `<tr><td colspan="8" class="table-empty"><strong>No users</strong>Register a member with a referral code.</td></tr>`}</tbody>
+                <td><div class="actions">${adminPremiumAction(u)}<button class="icon-btn" data-user-detail="${u.id}" title="View user" aria-label="View user">${icon("chevron", 15)}</button></div></td>
+              </tr>`).join("") || `<tr><td colspan="9" class="table-empty"><strong>No users</strong>Register a member with a referral code.</td></tr>`}</tbody>
           </table>
         </div>
       </div>`;
     $$("[data-user-detail]", panel).forEach((btn) => btn.addEventListener("click", () => openUserDetail(Number(btn.dataset.userDetail))));
+    $$("[data-premium-user]", panel).forEach((btn) => btn.addEventListener("click", () => {
+      const target = users.find((item) => item.id === Number(btn.dataset.premiumUser));
+      if (target) openPremiumGrantModal(target);
+    }));
+  }
+
+  function premiumAccessPanel(user) {
+    return `<div class="modal-section premium-access-panel">
+      <h4>Premium access</h4>
+      <div class="premium-access-row">
+        <div class="grow"><div class="row wrap" style="gap:6px">${premiumBadge(user)}</div><p class="muted" style="margin-top:6px;font-size:11.5px;line-height:1.55">${user.premium ? "Unlimited apps and resolves are active." : `Free plan: ${state.config?.free_app_limit ?? 3} apps and ${state.config?.free_daily_resolve_limit ?? 3} resolves per IST day.`}</p></div>
+        <button class="btn btn-sm ${user.premium ? "" : "btn-primary"}" data-grant-premium>${icon("crown", 14)} ${user.premium ? "Extend" : "Access premium"}</button>
+      </div>
+    </div>`;
+  }
+
+  function adminPremiumAction(user) {
+    if (user.role === "professor") return "";
+    return `<button class="icon-btn" data-premium-user="${user.id}" title="Access premium" aria-label="Access premium">${icon("crown", 15)}</button>`;
   }
 
   async function openUserDetail(id) {
@@ -157,10 +179,12 @@
           <div class="row wrap" style="gap:10px;margin-bottom:16px">${statusBadge(u.status)}${roleBadge(u.role)}${u.referral_code ? `<span class="badge badge-muted">Ref ${esc(u.referral_code)}</span>` : ""}</div>
           <div class="detail-list">
             <div class="detail-row"><span class="k">Member since</span><span class="v">${esc(fmtDate(u.created_at))}</span></div>
+            <div class="detail-row"><span class="k">Plan</span><span class="v">${premiumBadge(u)}</span></div>
             <div class="detail-row"><span class="k">Apps</span><span class="v">${u.app_count}</span></div>
             <div class="detail-row"><span class="k">Active keys</span><span class="v">${u.active_keys}</span></div>
             <div class="detail-row"><span class="k">Revoked keys</span><span class="v">${u.revoked_keys}</span></div>
           </div>
+          ${isProfessor ? "" : premiumAccessPanel(u)}
           <div class="modal-section"><h4>Apps</h4>${data.apps.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Package</th><th>Library</th><th>Status</th></tr></thead><tbody>${data.apps.map((a) => `<tr><td><div class="name">${esc(a.app_name || a.package_name)}</div><div class="sub mono muted-2">${esc(a.package_name)}</div></td><td class="mono">${esc(a.lib_name)}</td><td>${statusBadge(a.status)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted tiny">No apps registered.</p>`}</div>
           <div class="modal-section"><h4>Keys</h4>${data.keys.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Prefix</th><th>Status</th><th>Last used</th></tr></thead><tbody>${data.keys.map((k) => `<tr><td class="mono">${esc(k.key_prefix)}••••</td><td>${k.status === "active" ? '<span class="badge badge-success">Active</span>' : '<span class="badge badge-muted">Revoked</span>'}</td><td class="muted-2">${k.last_used_at ? esc(relativeTime(k.last_used_at)) : "never"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted tiny">No keys generated.</p>`}</div>`,
         footer: isProfessor ? `<button class="btn" data-close>Close</button>` : `
@@ -170,6 +194,7 @@
           <button class="btn" data-close>Close</button>`,
         onMount(modal) {
           modal.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => closeModal()));
+          modal.querySelector("[data-grant-premium]")?.addEventListener("click", () => openPremiumGrantModal(u));
           modal.querySelector("[data-suspend]")?.addEventListener("click", async () => {
             const ok = await confirmDialog({ title: "Suspend user?", message: `Suspend <b>${esc(u.username)}</b>? Their sessions and keys stop working immediately.`, confirmText: "Suspend user" });
             if (!ok) return;
@@ -266,6 +291,87 @@
       if (!ok) return;
       try { await api(`/api/professor/referrals/${btn.dataset.revokeReferral}/revoke`, { method: "POST" }); refreshAdminReferrals(); toast("Referral revoked."); } catch (err) { toast(err.message, "error"); }
     }));
+  }
+
+  function refreshAdminUsers() {
+    state.admin.tab = "users";
+    renderAdmin($("#view"));
+  }
+
+  function openPremiumGrantModal(user) {
+    const active = Boolean(user.premium);
+    const presets = [15, 45, 90, 365];
+    openModal({
+      title: active ? "Extend Premium" : "Access Premium",
+      subtitle: `${user.username} · ${active ? "Premium active" : "Free plan"}`,
+      body: `
+        <div class="premium-grant-summary">
+          <div class="premium-grant-icon">${icon("crown", 21)}</div>
+          <div class="grow"><strong>${active ? "Premium is already active" : "Unlock unlimited access"}</strong><p>${active && user.premium_until ? `Current expiry: ${esc(fmtDate(user.premium_until))}. New days are added after this date.` : "Grant unlimited apps and unlimited .so resolves."}</p></div>
+        </div>
+        <div class="field" style="margin-top:18px"><label for="premium-days">Duration (days)</label>
+          <div class="premium-duration-grid">${presets.map((days) => `<button type="button" class="premium-duration-btn ${days === 15 ? "active" : ""}" data-premium-days="${days}">${days} days</button>`).join("")}</div>
+          <input class="input" id="premium-days" type="number" min="1" max="3650" value="15" inputmode="numeric">
+          <div class="hint">Choose a preset or enter 1-3650 days. ${active ? "This extends the current pass." : "The pass starts now."}</div>
+        </div>
+        <div class="form-error" id="premium-grant-error"></div>`,
+      footer: `${active ? `<button class="btn btn-danger" data-remove-premium>${icon("x", 14)} Remove Premium</button>` : ""}<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="premium-grant-save">${icon("crown", 14)} ${active ? "Extend" : "Grant"} Premium</button>`,
+      onMount(modal) {
+        const input = $("#premium-days", modal);
+        const errorBox = $("#premium-grant-error", modal);
+        $$("[data-premium-days]", modal).forEach((btn) => btn.addEventListener("click", () => {
+          input.value = btn.dataset.premiumDays;
+          $$("[data-premium-days]", modal).forEach((item) => item.classList.toggle("active", item === btn));
+        }));
+        input.addEventListener("input", () => {
+          $$("[data-premium-days]", modal).forEach((item) => item.classList.toggle("active", Number(item.dataset.premiumDays) === Number(input.value)));
+        });
+        $("#premium-grant-save", modal)?.addEventListener("click", async () => {
+          const days = Number(input.value);
+          errorBox.classList.remove("show");
+          if (!Number.isInteger(days) || days < 1 || days > 3650) {
+            errorBox.textContent = "Enter a whole number of days between 1 and 3650.";
+            errorBox.classList.add("show");
+            return;
+          }
+          const save = $("#premium-grant-save", modal);
+          setButtonBusy(save, true);
+          try {
+            const data = await api(`/api/professor/users/${user.id}/premium`, {
+              method: "POST",
+              body: JSON.stringify({ days }),
+            });
+            closeModal();
+            refreshAdminUsers();
+            toast(`Premium ${active ? "extended" : "granted"} until ${fmtDate(data.premium_until)}.`);
+          } catch (err) {
+            errorBox.textContent = err.message;
+            errorBox.classList.add("show");
+            setButtonBusy(save, false);
+          }
+        });
+        $("[data-remove-premium]", modal)?.addEventListener("click", async () => {
+          const ok = await confirmDialog({
+            title: "Remove Premium?",
+            message: `Remove Premium from <b>${esc(user.username)}</b>? Their free-plan limits apply again immediately.`,
+            confirmText: "Remove Premium",
+          });
+          if (!ok) {
+            openPremiumGrantModal(user);
+            return;
+          }
+          try {
+            await api(`/api/professor/users/${user.id}/premium`, { method: "DELETE" });
+            closeModal();
+            refreshAdminUsers();
+            toast("Premium removed.");
+          } catch (err) {
+            toast(err.message, "error");
+          }
+        });
+        setTimeout(() => input.focus?.(), 40);
+      },
+    });
   }
 
   function refreshAdminReferrals() {

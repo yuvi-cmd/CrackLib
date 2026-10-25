@@ -41,13 +41,14 @@ async function loadSession(request, env) {
   const id = await sha256Hex(token);
   const row = await env.DB.prepare(
     `SELECT s.id AS session_id, s.csrf_token, s.expires_at,
-            u.id AS user_id, u.username, u.role, u.status, u.created_at AS user_created_at
+            u.id AS user_id, u.username, u.role, u.status, u.premium_until, u.created_at AS user_created_at
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.id = ? AND s.expires_at > ?`,
   )
     .bind(id, new Date().toISOString())
     .first();
   if (!row) return null;
+  const premium = isPremiumUser(row);
   return {
     sessionId: row.session_id,
     csrf: row.csrf_token,
@@ -56,6 +57,8 @@ async function loadSession(request, env) {
       username: row.username,
       role: row.role,
       status: row.status,
+      premium,
+      premium_until: premium && row.role !== "professor" ? row.premium_until || null : null,
       created_at: row.user_created_at,
     },
   };

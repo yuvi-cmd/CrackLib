@@ -16,8 +16,8 @@ A single-file Cloudflare Worker website with a hand-written premium light UI, a 
   - `index.html` — app shell.
   - `js/core/` — DOM, icons, state, formatting, API client, UI primitives and bootstrap.
   - `js/components/` — shell/navigation and badges.
-  - `js/pages/` — `auth`, `dashboard`, `apps`, `keys`, `profile` and `admin`.
-  - `styles/` — `base`, `auth`, `layout`, `components`, `pages` and `responsive`.
+  - `js/pages/` — `auth`, `dashboard`, `apps`, `keys`, `premium`, `profile` and `admin`.
+  - `styles/` — `base`, `auth`, `layout`, `components`, `pages`, `responsive` and `theme-light`.
   - All pages live in a sticky top navbar with a mobile scroll row; there is no sidebar.
 - `build.mjs` — concatenates the source in the right order, embeds the frontend and writes `worker.js`.
 - `dist/` — generated `app.js` / `app.css` for debugging (gitignored; the tests read `dist/app.js`).
@@ -51,8 +51,9 @@ On Termux use `npm install --ignore-scripts --no-bin-links`; the dashboard metho
 
 `ensureSchema()` runs once per Worker isolate:
 
-- creates `referral_codes`, `users`, `sessions`, `user_keys`, `apps`, `audit_logs`, `rate_limits`, `settings` with `CREATE TABLE IF NOT EXISTS`;
+- creates `referral_codes`, `users`, `sessions`, `user_keys`, `apps`, `resolve_usage`, `audit_logs`, `rate_limits`, `settings` with `CREATE TABLE IF NOT EXISTS`;
 - adds the `key_value` column to older `user_keys` tables when missing;
+- adds the `premium_until` column to older `users` tables when missing;
 - creates the default professor (`admin` / `admin123`) only when no professor exists;
 - creates the default referral (`ARC-2026`, 1000 accounts) only when no default exists.
 
@@ -79,6 +80,14 @@ Registration requires a referral code. The auto-created default is **`ARC-2026`*
 - Keys can be copied again later (encrypted at rest when `KEY_VAULT_SECRET` or `KEY_PEPPER` is set).
 - Old keys created before the `key_value` column existed cannot be copied; delete and regenerate them.
 
+## Plans and limits
+
+- **Free plan:** up to **3 apps** and **3 `.so` resolves per IST day**. The resolve counter resets at midnight IST and old counters are pruned after 30 days.
+- **Premium:** **₹199 / 15 days** or **₹399 / 45 days**, with unlimited apps and unlimited resolves.
+- **Purchase:** open **Premium → Choose plan → Contact Admin**. The contact modal links to Telegram **@Yuvicodes** and includes the signed-in username. Activation is manual.
+- **Professor:** unlimited by role. Grant or extend Premium from **Admin → Users → Access premium**, choose a preset or enter **1–3650 days**, and use **Remove Premium** to revoke it. Extending an active pass adds days after the current expiry.
+- Free app creation returns `403 FREE_APP_LIMIT`; exhausted daily resolves return `429 FREE_DAILY_LIMIT` (sealed with the same error for encrypted requests). Resolve responses include `premium`, `daily_limit`, `daily_used` and `daily_remaining`.
+
 ## Native client API
 
 Plaintext compatibility endpoints remain available:
@@ -93,8 +102,10 @@ Plaintext compatibility endpoints remain available:
 Successful response:
 
 ```json
-{ "success": true, "libname": "libarc.so", "url": "https://example.com/libarc.so" }
+{ "success": true, "libname": "libarc.so", "url": "https://example.com/libarc.so", "premium": false, "daily_limit": 3, "daily_used": 1, "daily_remaining": 2 }
 ```
+
+Premium responses use `null` for `daily_limit`, `daily_used` and `daily_remaining`.
 
 Errors use `{ "success": false, "error": "CODE", "message": "..." }`.
 

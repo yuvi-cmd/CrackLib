@@ -97,7 +97,7 @@
 
 /* ---------- Cards / stats ---------- */
 .grid { display: grid; gap: 16px; }
-.stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
 .stat-card {
   position: relative; overflow: hidden; padding: 19px; border-radius: var(--radius);
   background:

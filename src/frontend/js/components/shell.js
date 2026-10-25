@@ -9,6 +9,7 @@
       ["dashboard", "Dashboard", "dashboard"],
       ["apps", "Apps", "apps"],
       ["keys", "Keys", "key"],
+      ["premium", "Premium", "crown"],
       ["profile", "Profile", "user"],
     ];
     if (state.user?.role === "professor") items.push(["admin", "Admin", "shield"]);
@@ -83,6 +84,7 @@
       dashboard: "Dashboard",
       apps: "Apps",
       keys: "Keys",
+      premium: "Premium",
       profile: "Profile",
       admin: "Admin",
     };
@@ -100,6 +102,7 @@
     dashboard: { title: "Dashboard", render: renderDashboard },
     apps: { title: "Apps", render: renderApps },
     keys: { title: "Keys", render: renderKeys },
+    premium: { title: "Premium", render: renderPremium },
     profile: { title: "Profile", render: renderProfile },
     admin: { title: "Admin", render: renderAdmin, admin: true },
   };

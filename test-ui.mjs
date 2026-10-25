@@ -17,6 +17,14 @@ const CONFIG = {
   default_referral_code: "ARC-2026",
   default_referral_valid: true,
   default_admin_warning: false,
+  free_app_limit: 3,
+  free_daily_resolve_limit: 3,
+  premium_contact: "Yuvicodes",
+  premium_telegram_url: "https://t.me/Yuvicodes",
+  premium_plans: [
+    { id: "premium-15d", days: 15, price_inr: 199, label: "15 days", tagline: "Short sprint" },
+    { id: "premium-45d", days: 45, price_inr: 399, label: "45 days", tagline: "Best value" },
+  ],
 };
 
 function wait(ms = 40) {
@@ -113,7 +121,7 @@ await test("dashboard shell renders top navigation, stats and admin banner logic
       "GET /api/me/overview": {
         success: true,
         user: { id: 1, username: "tester", role: "professor", status: "active", created_at: "2026-01-01T00:00:00.000Z" },
-        stats: { apps: 2, active_keys: 1, max_active_keys: 2, member_since: "2026-01-01T00:00:00.000Z" },
+        stats: { apps: 2, active_keys: 1, max_active_keys: 2, member_since: "2026-01-01T00:00:00.000Z", premium: true, premium_until: null, app_limit: null, daily_resolve_limit: null, resolves_today: 0, resolves_remaining: null },
         recent_apps: [{ id: 10, app_name: "Demo", package_name: "com.demo.app", status: "active", created_at: "2026-01-02T00:00:00.000Z" }],
         activity: [{ action: "app.create", target_type: "app", target_id: "10", created_at: "2026-01-02T00:00:00.000Z" }],
       },
@@ -127,7 +135,7 @@ await test("dashboard shell renders top navigation, stats and admin banner logic
   assert.match(document.body.textContent, /Hey, tester/);
   assert.match(document.body.textContent, /Demo/);
   const navRoutes = Array.from(document.querySelectorAll(".nav-link[data-nav]")).map((el) => el.dataset.nav);
-  assert.deepEqual(navRoutes, ["dashboard", "apps", "keys", "profile", "admin"]);
+  assert.deepEqual(navRoutes, ["dashboard", "apps", "keys", "premium", "profile", "admin"]);
   assert.ok(document.querySelector('.nav-link[data-nav="dashboard"]').classList.contains("active"), "dashboard nav should be active");
   assert.ok(document.querySelector(".user-chip"), "user chip missing");
 });
@@ -223,6 +231,52 @@ await test("apps view, add modal and optimistic card", async () => {
   assert.ok(!document.querySelector("#app-form"), "modal should close");
 });
 
+await test("premium page shows plans and contact modal", async () => {
+  const { document, window, location } = bootUi({
+    routes: {
+      "GET /api/public/config": CONFIG,
+      "GET /api/auth/me": {
+        user: { id: 1, username: "tester", role: "user", status: "active", created_at: "2026-01-01T00:00:00.000Z", premium: false, premium_until: null },
+        csrf_token: "csrf-test",
+        max_active_keys: 2,
+      },
+      "GET /api/me/overview": {
+        stats: {
+          apps: 2,
+          active_keys: 0,
+          max_active_keys: 2,
+          member_since: "2026-01-01T00:00:00.000Z",
+          premium: false,
+          premium_until: null,
+          app_limit: 3,
+          resolves_today: 2,
+          daily_resolve_limit: 3,
+          resolves_remaining: 1,
+        },
+        recent_apps: [],
+        activity: [],
+      },
+    },
+  });
+  await wait(100);
+  location.hash = "#/premium";
+  window.dispatchEvent(new window.Event("hashchange"));
+  await wait(100);
+  assert.ok(document.querySelector(".premium-hero"), "premium hero missing");
+  assert.match(document.body.textContent, /Break every limit/);
+  assert.equal(document.querySelectorAll(".premium-plan").length, 2);
+  assert.match(document.body.textContent, /₹199/);
+  assert.match(document.body.textContent, /₹399/);
+  assert.match(document.body.textContent, /15 days/);
+  assert.match(document.body.textContent, /45 days/);
+  assert.equal(document.querySelectorAll(".premium-usage-card").length, 3);
+  document.querySelector('[data-premium-plan="premium-15d"]').click();
+  await wait(40);
+  assert.match(document.body.textContent, /Activate Premium/);
+  assert.match(document.body.textContent, /@Yuvicodes/);
+  assert.match(document.body.textContent, /Unlimited apps \+ unlimited resolves/);
+});
+
 await test("keys view and generate modal", async () => {
   const keys = [{
     id: 1,
@@ -267,7 +321,7 @@ await test("keys view and generate modal", async () => {
 });
 
 await test("admin overview, users and referrals", async () => {
-  const user = { id: 2, username: "member", role: "user", status: "active", created_at: "2026-01-02T00:00:00.000Z", referral_code: "ARC-2026", app_count: 1, active_keys: 1, revoked_keys: 0 };
+  const user = { id: 2, username: "member", role: "user", status: "active", created_at: "2026-01-02T00:00:00.000Z", referral_code: "ARC-2026", app_count: 1, active_keys: 1, revoked_keys: 0, premium: false, premium_until: null };
   let users = [user];
   const referral = { id: 1, code: "ARC-2026", description: "Default", account_limit: 1000, registrations_used: 1, remaining: 999, expires_at: null, status: "active", is_default: true, is_expired: false, usable: true, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" };
   let deadhand = { success: true, active: false, updated_at: null, updated_by: null };
@@ -296,7 +350,11 @@ await test("admin overview, users and referrals", async () => {
       },
       "GET /api/professor/users": () => ({ success: true, total: users.length, items: users }),
       "GET /api/professor/referrals": { success: true, total: 1, items: [referral] },
-      "GET /api/professor/users/2": { success: true, user, apps: [], keys: [] },
+      "GET /api/professor/users/2": () => ({ success: true, user: users[0] || user, apps: [], keys: [] }),
+      "POST /api/professor/users/2/premium": ({ body }) => {
+        users = users.map((item) => item.id === 2 ? { ...item, premium: true, premium_until: "2026-02-01T00:00:00.000Z" } : item);
+        return { success: true, premium: true, premium_until: "2026-02-01T00:00:00.000Z", days: body.days };
+      },
       "DELETE /api/professor/users/2": () => {
         users = [];
         return { success: true, deleted_user_id: 2 };
@@ -339,6 +397,14 @@ await test("admin overview, users and referrals", async () => {
 
   byText(document, "[data-admin-tab]", "Users").click();
   await wait(80);
+  document.querySelector('[data-premium-user="2"]').click();
+  await wait(40);
+  assert.match(document.body.textContent, /Access Premium/);
+  document.querySelector('[data-premium-days="45"]').click();
+  document.querySelector("#premium-grant-save").click();
+  await wait(160);
+  assert.ok(calls.some((call) => call.method === "POST" && call.path === "/api/professor/users/2/premium" && call.body.days === 45), "premium grant request missing");
+  assert.match(document.body.textContent, /Premium/);
   document.querySelector('[data-user-detail="2"]').click();
   await wait(60);
   assert.ok(document.querySelector("[data-delete-user]"), "delete user button missing");

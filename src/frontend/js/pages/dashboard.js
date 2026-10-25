@@ -13,6 +13,10 @@
   async function renderDashboard(view) {
     const data = await api("/api/me/overview");
     const s = data.stats;
+    if (typeof s.premium === "boolean") {
+      state.user.premium = s.premium;
+      state.user.premium_until = s.premium_until || null;
+    }
     const apps = data.recent_apps || [];
     const activity = data.activity || [];
     const keyPct = Math.min(100, Math.round((s.active_keys / Math.max(1, s.max_active_keys)) * 100));
@@ -30,6 +34,7 @@
           </div>
         </div>
         ${bannerAdmin()}
+        ${premiumBanner(s)}
         <div class="status-strip">
           <div class="status-item"><span class="status-pulse"></span><div><strong>Resolver online</strong><span>Edge worker · D1</span></div></div>
           <div class="status-item">${icon("shield", 15)}<div><strong>Keys protected</strong><span>Encrypted at rest</span></div></div>
