@@ -1,4 +1,4 @@
-// Native resolve API routes.
+// Native resolve and deadhand control API routes.
 
 async function resolveCore({ request, env, url, key = "", inlinePkg = "", prefetchedBody }) {
   let body = prefetchedBody;
@@ -6,6 +6,14 @@ async function resolveCore({ request, env, url, key = "", inlinePkg = "", prefet
     body = {};
     if (request.method !== "GET" && request.method !== "HEAD") body = await readPayload(request, 8 * 1024);
   }
+
+  let sealedId = null;
+  if (isEnvelopeBody(body)) {
+    const envelope = await openEnvelope(env, body, "resolve");
+    sealedId = envelope.id;
+    body = envelope.payload;
+  }
+
   const candidateKey = key || body.key || body.unique_key || body.unique_code;
   if (!isKeyFormatValid(candidateKey)) fail(401, "INVALID_OR_REVOKED_KEY", "Invalid or revoked key.");
   await rateLimit(env, `resolve:ip:${await ipBucket(env, "resolve", request)}`, 600, 60);
@@ -27,6 +35,18 @@ async function resolveCore({ request, env, url, key = "", inlinePkg = "", prefet
     .first();
   if (!keyRow || keyRow.key_status !== "active") fail(401, "INVALID_OR_REVOKED_KEY", "Invalid or revoked key.");
   if (keyRow.user_status !== "active") fail(403, "ACCOUNT_SUSPENDED", "This account is suspended.");
+
+  if (await isDeadhandActive(env)) {
+    if (sealedId) {
+      return json(await sealEnvelope(env, "resolve", "res", sealedId, {
+        success: false,
+        error: "DEADHAND_ACTIVE",
+        message: "The remote deadhand switch is active.",
+      }));
+    }
+    fail(423, "DEADHAND_ACTIVE", "The remote deadhand switch is active.");
+  }
+
   const app = await env.DB.prepare(
     `SELECT id, lib_name, url, status FROM apps WHERE user_id = ? AND package_name = ? LIMIT 1`,
   )
@@ -41,7 +61,10 @@ async function resolveCore({ request, env, url, key = "", inlinePkg = "", prefet
   )
     .bind(now, keyRow.key_id, staleThreshold)
     .run();
-  return json({ success: true, libname: app.lib_name, url: app.url });
+
+  const payload = { success: true, libname: app.lib_name, url: app.url, deadhand: false };
+  if (sealedId) return json(await sealEnvelope(env, "resolve", "res", sealedId, payload));
+  return json(payload);
 }
 
 async function resolveByRequest({ request, env, url }) {
@@ -70,4 +93,54 @@ async function resolveLegacy({ request, env, url }) {
   const key = decoded.slice(1, marker);
   const inlinePkg = decoded.slice(marker + 5);
   return resolveCore({ request, env, url, key, inlinePkg });
+}
+
+async function controlByRequest({ request, env }) {
+  const body = await readPayload(request, 8 * 1024);
+  const envelope = await openEnvelope(env, body, "control");
+  const candidateKey = envelope.payload.key;
+  if (!isKeyFormatValid(candidateKey)) {
+    return json(await sealEnvelope(env, "control", "res", envelope.id, {
+      success: true,
+      deadhand: true,
+      reason: "KEY_INVALID",
+      server_time: new Date().toISOString(),
+    }));
+  }
+
+  await rateLimit(env, `control:ip:${await ipBucket(env, "control", request)}`, 600, 60);
+  const keyHash = await hashApiKey(env, candidateKey);
+  await rateLimit(env, `control:key:${keyHash.slice(0, 32)}`, 180, 60);
+  const keyRow = await env.DB.prepare(
+    `SELECT k.id AS key_id, k.status AS key_status, k.user_id, u.status AS user_status
+       FROM user_keys k JOIN users u ON u.id = k.user_id
+      WHERE k.key_hash = ? LIMIT 1`,
+  )
+    .bind(keyHash)
+    .first();
+
+  let deadhand = true;
+  let reason = "KEY_INVALID";
+  if (keyRow && keyRow.key_status === "active") {
+    if (keyRow.user_status !== "active") {
+      reason = "ACCOUNT_SUSPENDED";
+    } else {
+      const now = new Date().toISOString();
+      const staleThreshold = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      await env.DB.prepare(
+        `UPDATE user_keys SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)`,
+      )
+        .bind(now, keyRow.key_id, staleThreshold)
+        .run();
+      deadhand = await isDeadhandActive(env);
+      reason = deadhand ? "DEADHAND" : null;
+    }
+  }
+
+  return json(await sealEnvelope(env, "control", "res", envelope.id, {
+    success: true,
+    deadhand,
+    reason,
+    server_time: new Date().toISOString(),
+  }));
 }

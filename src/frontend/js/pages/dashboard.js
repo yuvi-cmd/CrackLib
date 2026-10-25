@@ -99,7 +99,7 @@
         </div>
       </div>`;
     bindCommonActions(view);
-    $$("[data-nav]", view).forEach((btn) => btn.addEventListener("click", () => { location.hash = `#/${btn.dataset.nav}`; }));
+    $$("[data-nav]", view).forEach((btn) => btn.addEventListener("click", () => { navigate(btn.dataset.nav); }));
   }
 
   function bindCommonActions(view) {

@@ -1,13 +1,13 @@
 # CrackLib · Premium Panel
 
-A single-file Cloudflare Worker website with a hand-written premium midnight UI, a small JSON backend and **automatic D1 schema creation**. No framework, no build step required to deploy (the built `worker.js` is committed).
+A single-file Cloudflare Worker website with a hand-written premium light UI, a small JSON backend and **automatic D1 schema creation**. No framework, no build step required to deploy (the built `worker.js` is committed).
 
 ## Project structure
 
 - `worker.js` — the built, single deployable Worker (commit this file).
 - `src/backend/` — backend split by responsibility:
   - `config.js` — limits, defaults and shared constants.
-  - `lib/` — errors, HTTP, crypto, cookies, validation, sessions, audit, rate limit, views and static helpers.
+  - `lib/` — errors, HTTP, crypto, cookies, validation, sessions, audit, rate limit, views, settings and the encrypted envelope helper.
   - `db/schema.js` — D1 schema and automatic migrations.
   - `routes/` — `public`, `auth`, `profile`, `apps`, `keys`, `professor` and `resolve`.
   - `router.js` — API route table and dispatcher.
@@ -51,7 +51,7 @@ On Termux use `npm install --ignore-scripts --no-bin-links`; the dashboard metho
 
 `ensureSchema()` runs once per Worker isolate:
 
-- creates `referral_codes`, `users`, `sessions`, `user_keys`, `apps`, `audit_logs`, `rate_limits` with `CREATE TABLE IF NOT EXISTS`;
+- creates `referral_codes`, `users`, `sessions`, `user_keys`, `apps`, `audit_logs`, `rate_limits`, `settings` with `CREATE TABLE IF NOT EXISTS`;
 - adds the `key_value` column to older `user_keys` tables when missing;
 - creates the default professor (`admin` / `admin123`) only when no professor exists;
 - creates the default referral (`ARC-2026`, 1000 accounts) only when no default exists.
@@ -81,6 +81,8 @@ Registration requires a referral code. The auto-created default is **`ARC-2026`*
 
 ## Native client API
 
+Plaintext compatibility endpoints remain available:
+
 | Method | Path | Notes |
 | --- | --- | --- |
 | `POST` | `/api/v1/resolve` | `Authorization: Bearer ARC-...` + `{ "pkg": "com.example.game" }` |
@@ -96,11 +98,26 @@ Successful response:
 
 Errors use `{ "success": false, "error": "CODE", "message": "..." }`.
 
+### Encrypted v2 protocol
+
+The current native client uses AES-256-GCM envelopes for both resolve and the deadhand control channel. The key is `SHA-256("arc-resolve-v2:" + RESOLVE_CRYPTO_SECRET)`; the Worker falls back to the built-in secret when the binding is absent. Requests and responses are `{ "v": 2, "id": "...", "iv": "...", "data": "..." }` with base64url fields and the AAD `arcresolve:v2:{scope}:{req|res}:{id}`. Request plaintext contains `{ id, ts, key, pkg }`; timestamps older than ten minutes are rejected.
+
+| Method | Path | Scope | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/resolve` | `resolve` | Encrypted resolve. Returns the same fields inside the sealed envelope. |
+| `POST` | `/api/v1/control` | `control` | Encrypted status poll: `{ success, deadhand, reason, server_time }`. |
+
+The native client polls `/api/v1/control` every five seconds (fifteen on failure). When deadhand is armed it bypasses its hooks, clears the resolved URL and refuses to resolve; when released it resolves again immediately. Set or rotate the shared value with `wrangler secret put RESOLVE_CRYPTO_SECRET` and rebuild the `.so` with the same value.
+
 ## App validation
 
 - Package: at least two dot-separated segments, each starting with a letter (`com.example.game`).
 - Library: a filename ending in `.so`; `.so` is added automatically.
 - URL: HTTPS by default; HTTP and private/LAN hosts are allowed because the native client may use them. Set `ALLOW_HTTP_URLS=false` / `ALLOW_PRIVATE_URLS=false` to lock this down.
+
+## Deadhand
+
+Professors can arm a global kill switch from **Admin → Deadhand**. While armed, every native client stops working within about five seconds and all resolve requests (plaintext and encrypted) are blocked. The switch is stored in the `settings` table and is audited as `deadhand.enable` / `deadhand.disable`. Release it from the same card to let clients resolve again.
 
 ## Security notes
 
@@ -109,6 +126,7 @@ Errors use `{ "success": false, "error": "CODE", "message": "..." }`.
 - Set `KEY_VAULT_SECRET` (or reuse the old `KEY_PEPPER`) before generating production keys.
 - Change `admin/admin123` immediately. Set `ALLOW_DEFAULT_PROFESSOR=false` after creating your own professor to stop bootstrap creation.
 - Set `PROFESSOR_SETUP_TOKEN` if you want the one-time `/api/setup/professor` endpoint instead of the default account.
+- Keep `RESOLVE_CRYPTO_SECRET` private. Rotating it requires rebuilding the native `.so`; old clients will be rejected with `INVALID_ENVELOPE` until they update.
 
 ## Tests
 

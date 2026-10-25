@@ -10,11 +10,7 @@
     let data = {};
     try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
     if (!res.ok) {
-      if (res.status === 401 && state.user) {
-        state.user = null;
-        state.csrf = null;
-        renderAuth();
-      }
+      if (res.status === 401 && state.user) goToLogin();
       const err = new Error(data.message || "Request failed");
       err.code = data.error;
       err.status = res.status;

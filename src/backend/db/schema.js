@@ -85,6 +85,12 @@ const SCHEMA_SQL = [
     window_start INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_rate_window ON rate_limits(window_start)`,
+  `CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by INTEGER
+  )`,
 ];
 
 let schemaReady = false;

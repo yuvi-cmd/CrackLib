@@ -31,8 +31,13 @@
   }
 
   async function renderAdminOverview(panel) {
-    const data = await api("/api/professor/overview");
+    const [data, deadhand] = await Promise.all([
+      api("/api/professor/overview"),
+      api("/api/professor/deadhand").catch(() => null),
+    ]);
     state.admin.overview = data;
+    state.admin.deadhand = deadhand;
+    const deadhandActive = Boolean(deadhand?.active);
     const s = data.stats;
     panel.innerHTML = `
       <div class="stats-grid">
@@ -54,9 +59,26 @@
         </div>
         <div class="stack">
           <div class="card"><div class="card-head"><h3>Admin actions</h3></div><div class="card-body"><div class="quick-grid">
-            <button class="quick-card" data-admin-tab="users"><span class="qi">${icon("users", 15)}</span><strong>Manage users</strong><span>Suspend, reactivate or revoke keys.</span></button>
+            <button class="quick-card" data-admin-tab="users"><span class="qi">${icon("users", 15)}</span><strong>Manage users</strong><span>Suspend, delete or revoke keys.</span></button>
             <button class="quick-card" data-admin-tab="referrals"><span class="qi">${icon("ticket", 15)}</span><strong>Referrals</strong><span>Create and control invite codes.</span></button>
           </div></div></div>
+          <div class="card deadhand-card ${deadhandActive ? "is-active" : ""}">
+            <div class="card-head"><h3>${icon("power", 15)} Deadhand</h3><span class="badge ${deadhandActive ? "badge-danger" : "badge-success"}">${deadhandActive ? "Armed" : "Ready"}</span></div>
+            <div class="card-body">
+              <div class="deadhand-row">
+                <div class="deadhand-copy">
+                  <strong>${deadhandActive ? "Native clients are disabled" : "Kill all native clients"}</strong>
+                  <p>Arm this switch to make every ArcRoot .so inert within seconds and stop resolve from handing out libraries.</p>
+                </div>
+                <label class="switch" title="Toggle deadhand"><input type="checkbox" role="switch" data-deadhand-toggle ${deadhandActive ? "checked" : ""} aria-label="Toggle deadhand"></label>
+              </div>
+              <div class="detail-list" style="margin-top:14px">
+                <div class="detail-row"><span class="k">State</span><span class="v">${deadhandActive ? "Armed — all clients blocked" : "Released — clients can resolve"}</span></div>
+                <div class="detail-row"><span class="k">Last change</span><span class="v">${deadhand?.updated_at ? esc(relativeTime(deadhand.updated_at)) : "Never"}</span></div>
+                ${deadhand?.updated_by ? `<div class="detail-row"><span class="k">Changed by</span><span class="v">${esc(deadhand.updated_by)}</span></div>` : ""}
+              </div>
+            </div>
+          </div>
           <div class="card"><div class="card-head"><h3>Platform health</h3></div><div class="card-body"><div class="detail-list">
             <div class="detail-row"><span class="k">Default referral</span><span class="v">${state.config?.default_referral_code ? esc(state.config.default_referral_code) : "Not set"}</span></div>
             <div class="detail-row"><span class="k">Active users</span><span class="v">${s.active_users} / ${s.users}</span></div>
@@ -68,6 +90,32 @@
       state.admin.tab = btn.dataset.adminTab;
       renderAdmin($("#view"));
     }));
+    const deadhandToggle = $("[data-deadhand-toggle]", panel);
+    deadhandToggle?.addEventListener("change", async () => {
+      const next = deadhandToggle.checked;
+      if (next) {
+        const ok = await confirmDialog({
+          title: "Arm deadhand?",
+          message: "Every ArcRoot .so client will stop working within about five seconds, and new resolve requests will be blocked until you release the switch.",
+          confirmText: "Arm deadhand",
+          iconName: "power",
+        });
+        if (!ok) {
+          deadhandToggle.checked = false;
+          return;
+        }
+      }
+      deadhandToggle.disabled = true;
+      try {
+        await api("/api/professor/deadhand", { method: "POST", body: JSON.stringify({ active: next }) });
+        toast(next ? "Deadhand armed. Native clients are being disabled." : "Deadhand released. Native clients can resume.", next ? "error" : "success");
+        renderAdmin($("#view"));
+      } catch (err) {
+        deadhandToggle.checked = !next;
+        deadhandToggle.disabled = false;
+        toast(err.message, "error");
+      }
+    });
   }
 
   async function renderAdminUsers(panel) {
@@ -116,6 +164,7 @@
           <div class="modal-section"><h4>Apps</h4>${data.apps.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Package</th><th>Library</th><th>Status</th></tr></thead><tbody>${data.apps.map((a) => `<tr><td><div class="name">${esc(a.app_name || a.package_name)}</div><div class="sub mono muted-2">${esc(a.package_name)}</div></td><td class="mono">${esc(a.lib_name)}</td><td>${statusBadge(a.status)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted tiny">No apps registered.</p>`}</div>
           <div class="modal-section"><h4>Keys</h4>${data.keys.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Prefix</th><th>Status</th><th>Last used</th></tr></thead><tbody>${data.keys.map((k) => `<tr><td class="mono">${esc(k.key_prefix)}••••</td><td>${k.status === "active" ? '<span class="badge badge-success">Active</span>' : '<span class="badge badge-muted">Revoked</span>'}</td><td class="muted-2">${k.last_used_at ? esc(relativeTime(k.last_used_at)) : "never"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted tiny">No keys generated.</p>`}</div>`,
         footer: isProfessor ? `<button class="btn" data-close>Close</button>` : `
+          <button class="btn btn-danger" data-delete-user>${icon("trash", 14)} Delete user</button>
           <button class="btn btn-danger" data-revoke-user-keys>${icon("key", 14)} Revoke keys</button>
           ${u.status === "active" ? `<button class="btn btn-danger" data-suspend>${icon("x", 14)} Suspend</button>` : `<button class="btn" data-reactivate>${icon("check", 14)} Reactivate</button>`}
           <button class="btn" data-close>Close</button>`,
@@ -133,6 +182,24 @@
             const ok = await confirmDialog({ title: "Revoke all keys?", message: `Revoke every active key for <b>${esc(u.username)}</b>?`, confirmText: "Revoke keys" });
             if (!ok) return;
             try { const res = await api(`/api/professor/users/${u.id}/revoke-keys`, { method: "POST" }); closeModal(); state.admin.tab = "users"; renderAdmin($("#view")); toast(`${res.revoked} key${res.revoked === 1 ? "" : "s"} revoked.`); } catch (err) { toast(err.message, "error"); }
+          });
+          modal.querySelector("[data-delete-user]")?.addEventListener("click", async () => {
+            const ok = await confirmDialog({
+              title: "Delete user?",
+              message: `Permanently delete <b>${esc(u.username)}</b>, their ${u.app_count} app${u.app_count === 1 ? "" : "s"} and ${u.active_keys} active key${u.active_keys === 1 ? "" : "s"}? This cannot be undone.`,
+              confirmText: "Delete user",
+              iconName: "trash",
+            });
+            if (!ok) return;
+            try {
+              await api(`/api/professor/users/${u.id}`, { method: "DELETE" });
+              closeModal();
+              state.admin.tab = "users";
+              renderAdmin($("#view"));
+              toast("User deleted.");
+            } catch (err) {
+              toast(err.message, "error");
+            }
           });
         },
       });

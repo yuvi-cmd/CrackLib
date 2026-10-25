@@ -46,11 +46,11 @@
             <form class="auth-form" id="auth-form" novalidate>
               <div class="field">
                 <label for="auth-username">Username</label>
-                <input class="input" id="auth-username" name="username" autocomplete="username" placeholder="your_username" maxlength="24" required>
+                <input class="input" id="auth-username" name="username" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="your_username" maxlength="24" required>
               </div>
               <div class="field">
                 <label for="auth-password">Password</label>
-                <input class="input" id="auth-password" name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" placeholder="At least 8 characters" maxlength="128" required>
+                <input class="input" id="auth-password" name="password" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="At least 8 characters" maxlength="128" required>
               </div>
               ${isLogin ? "" : `
                 <div class="field">
@@ -98,9 +98,10 @@
         state.user = data.user;
         state.csrf = data.csrf_token;
         api("/api/public/config").then((cfg) => { state.config = cfg; }).catch(() => {});
-        location.hash = "#/dashboard";
+        const next = state.authRedirect && ROUTES[state.authRedirect] ? state.authRedirect : "dashboard";
+        state.authRedirect = null;
         renderShell();
-        routeFromHash();
+        navigate(next, { replace: true });
         toast(isLogin ? `Welcome back, ${data.user.username}.` : "Account created. You are signed in.");
       } catch (err) {
         showFormError(form, err.message);

@@ -86,6 +86,23 @@ async function loadTargetUser(env, id) {
   return user;
 }
 
+async function deleteUser({ request, env, session, params }) {
+  requireProfessor(session);
+  requireCsrf(request, session);
+  assertSameOrigin(request, env);
+  const id = parseId(params[1]);
+  const user = await loadTargetUser(env, id);
+  await writeAudit(env, session.user.id, "user.delete", "user", id, { username: user.username });
+  await env.DB.batch([
+    env.DB.prepare("UPDATE audit_logs SET actor_user_id = NULL WHERE actor_user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM user_keys WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM apps WHERE user_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id),
+  ]);
+  return json({ success: true, deleted_user_id: id });
+}
+
 async function suspendUser({ request, env, session, params }) {
   requireProfessor(session);
   requireCsrf(request, session);
@@ -128,6 +145,31 @@ async function revokeUserKeys({ request, env, session, params }) {
     .run();
   await writeAudit(env, session.user.id, "user.revoke_keys", "user", id, { username: user.username, revoked: Number(result.meta.changes || 0) });
   return json({ success: true, revoked: Number(result.meta.changes || 0) });
+}
+
+async function professorDeadhand({ env, session }) {
+  requireProfessor(session);
+  return json({ success: true, ...(await deadhandState(env)) });
+}
+
+async function professorSetDeadhand({ request, env, session }) {
+  requireProfessor(session);
+  requireCsrf(request, session);
+  assertSameOrigin(request, env);
+  const body = await readPayload(request, 4 * 1024);
+  if (typeof body.active !== "boolean") {
+    fail(400, "VALIDATION_ERROR", "active must be true or false.");
+  }
+  await writeSetting(env, DEADHAND_SETTING, body.active ? "on" : "off", session.user.id);
+  await writeAudit(
+    env,
+    session.user.id,
+    body.active ? "deadhand.enable" : "deadhand.disable",
+    "setting",
+    DEADHAND_SETTING,
+    { active: body.active },
+  );
+  return json({ success: true, active: body.active });
 }
 
 async function referralsList({ env, session, url }) {

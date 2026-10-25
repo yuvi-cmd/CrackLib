@@ -66,7 +66,6 @@
       bindAppActions(list);
     };
     search.addEventListener("input", debounce(() => paint(search.value), 120));
-    $("#app-search")?.focus?.();
     $("[data-new-app]", view)?.addEventListener("click", () => openAppModal());
     paint();
   }
@@ -92,7 +91,7 @@
         state.removedAppIds.add(app.id);
         state.apps = state.apps.filter((item) => item.id !== app.id);
         state.route = "apps";
-        routeFromHash();
+        routeFromPath();
         toast("App deleted.");
       } catch (err) { toast(err.message, "error"); }
     }));
@@ -154,7 +153,7 @@
             }
             closeModal();
             state.route = "apps";
-            routeFromHash();
+            routeFromPath();
             toast(editing ? "App updated." : "App added.");
           } catch (err) {
             showFormError(form, err.message);

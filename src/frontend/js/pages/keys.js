@@ -80,7 +80,7 @@
       try {
         await api(`/api/keys/${btn.dataset.revokeKey}/revoke`, { method: "POST" });
         state.route = "keys";
-        routeFromHash();
+        routeFromPath();
         toast("Key revoked.");
       } catch (err) { toast(err.message, "error"); }
     }));
@@ -96,7 +96,7 @@
         state.removedKeyIds = state.removedKeyIds || new Set();
         state.removedKeyIds.add(Number(btn.dataset.deleteKey));
         state.route = "keys";
-        routeFromHash();
+        routeFromPath();
         toast("Key deleted.");
       } catch (err) { toast(err.message, "error"); }
     }));
@@ -121,7 +121,7 @@
           });
         },
       });
-      if (state.route === "keys") routeFromHash();
+      if (state.route === "keys") routeFromPath();
     } catch (err) {
       toast(err.message, "error");
     }

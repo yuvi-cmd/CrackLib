@@ -13,9 +13,11 @@ const BACKEND_FILES = [
   "src/backend/lib/http.js",
   "src/backend/lib/bytes.js",
   "src/backend/lib/crypto.js",
+  "src/backend/lib/envelope.js",
   "src/backend/lib/cookies.js",
   "src/backend/lib/validate.js",
   "src/backend/db/schema.js",
+  "src/backend/lib/settings.js",
   "src/backend/lib/audit.js",
   "src/backend/lib/rate-limit.js",
   "src/backend/lib/session.js",
@@ -34,6 +36,7 @@ const BACKEND_FILES = [
 
 const FRONTEND_JS_FILES = [
   "src/frontend/js/core/dom.js",
+  "src/frontend/js/core/autofill.js",
   "src/frontend/js/core/icons.js",
   "src/frontend/js/core/state.js",
   "src/frontend/js/core/format.js",
@@ -58,6 +61,7 @@ const FRONTEND_CSS_FILES = [
   "src/frontend/styles/components.css",
   "src/frontend/styles/pages.css",
   "src/frontend/styles/responsive.css",
+  "src/frontend/styles/theme-light.css",
 ];
 
 const html = read("src/frontend/index.html");
@@ -69,21 +73,21 @@ new Script(js, { filename: "assets/app.js" });
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#c4b5fd"/>
-      <stop offset=".45" stop-color="#8b5cf6"/>
-      <stop offset="1" stop-color="#22d3ee"/>
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset=".45" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#0891b2"/>
     </linearGradient>
     <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff" stop-opacity=".35"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="#05060b"/>
+  <rect width="64" height="64" rx="16" fill="#f8fafc"/>
   <rect x="5" y="5" width="54" height="54" rx="15" fill="url(#g)" opacity=".16"/>
   <rect x="5.5" y="5.5" width="53" height="53" rx="14.5" fill="none" stroke="url(#g)" stroke-opacity=".5"/>
   <rect x="14" y="14" width="36" height="36" rx="11" fill="url(#g)"/>
   <rect x="14" y="14" width="36" height="18" rx="11" fill="url(#s)"/>
-  <path d="M25 23h16v5H30v10h11v5H25z" fill="#080b14" fill-opacity=".82"/>
+  <path d="M25 23h16v5H30v10h11v5H25z" fill="#0f172a" fill-opacity=".82"/>
 </svg>`;
 
 const assets = {

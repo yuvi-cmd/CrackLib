@@ -20,14 +20,14 @@
     if (!user) return renderAuth();
     const items = navItems();
     const navHtml = items.map(([route, label, iconName]) => `
-      <a class="nav-link ${state.route === route ? "active" : ""}" href="#/${route}" data-nav="${route}"${state.route === route ? ' aria-current="page"' : ""}>
+      <a class="nav-link ${state.route === route ? "active" : ""}" href="/${route}" data-nav="${route}"${state.route === route ? ' aria-current="page"' : ""}>
         ${icon(iconName, 17)}<span>${label}</span>
       </a>`).join("");
     $("#app").innerHTML = `
       <div class="app-shell">
         <header class="topnav">
           <div class="topnav-inner">
-            <a class="topnav-brand" href="#/dashboard" data-nav="dashboard" aria-label="CrackLib dashboard">
+            <a class="topnav-brand" href="/dashboard" data-nav="dashboard" aria-label="CrackLib dashboard">
               <span class="logo-mark">CL</span>
               <span class="brand-copy"><span class="brand-name">CrackLib</span><span class="brand-tag">Control panel</span></span>
             </a>
@@ -49,12 +49,12 @@
     $$("[data-nav]").forEach((link) => {
       link.addEventListener("click", (event) => {
         event.preventDefault();
-        location.hash = `#/${link.dataset.nav}`;
+        navigate(link.dataset.nav);
       });
     });
     $("[data-logout]")?.addEventListener("click", doLogout);
     $("[data-refresh]")?.addEventListener("click", () => {
-      routeFromHash();
+      routeFromPath();
       toast("Refreshed.", "info");
     });
     updateTopbar();
@@ -70,11 +70,10 @@
     });
     if (!ok) return;
     try { await api("/api/auth/logout", { method: "POST" }); } catch { /* ignore */ }
-    state.user = null;
-    state.csrf = null;
     state.apps = [];
     state.keys = [];
-    renderAuth();
+    state.route = "dashboard";
+    goToLogin({ remember: false });
     toast("Signed out.", "info");
   }
 
@@ -105,24 +104,65 @@
     admin: { title: "Admin", render: renderAdmin, admin: true },
   };
 
-  function currentRoute() {
+  function currentAppRoute() {
     const hash = location.hash.replace(/^#\/?/, "").split("?")[0];
-    return ROUTES[hash] ? hash : "dashboard";
+    if (ROUTES[hash]) return hash;
+    const path = location.pathname.replace(/\/+$/, "") || "/";
+    const route = path.slice(1);
+    return ROUTES[route] ? route : null;
   }
 
-  function routeFromHash() {
-    if (!state.user) return;
+  function currentRoute() {
+    return currentAppRoute() || "dashboard";
+  }
+
+  function replacePath(path) {
+    if (typeof history !== "undefined" && history.replaceState) {
+      history.replaceState(null, "", path);
+    }
+  }
+
+  function navigate(route, { replace = false } = {}) {
+    if (!ROUTES[route]) route = "dashboard";
+    const path = `/${route}`;
+    if (typeof history !== "undefined" && history.pushState) {
+      const same = location.pathname === path && !location.hash && !location.search;
+      if (replace) history.replaceState(null, "", path);
+      else if (!same) history.pushState(null, "", path);
+    } else {
+      location.hash = `#/${route}`;
+    }
+    routeFromPath();
+  }
+
+  function goToLogin({ remember = true } = {}) {
+    state.authRedirect = remember ? currentAppRoute() : null;
+    state.user = null;
+    state.csrf = null;
+    replacePath("/login");
+    renderAuth();
+  }
+
+  function routeFromPath() {
+    if (!state.user) return goToLogin();
     let route = currentRoute();
     if (ROUTES[route].admin && state.user.role !== "professor") route = "dashboard";
     state.route = route;
+    const canonical = `/${route}`;
+    if (location.pathname !== canonical || location.search || location.hash) replacePath(canonical);
     updateTopbar();
     const view = $("#view");
     if (!view) return;
     view.innerHTML = skeletonFor(route);
     ROUTES[route].render(view).catch((err) => renderError(view, err));
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
   }
 
-  window.addEventListener("hashchange", routeFromHash);
+  window.addEventListener("popstate", routeFromPath);
+  window.addEventListener("hashchange", routeFromPath);
+  window.addEventListener("scroll", () => {
+    $(".topnav")?.classList.toggle("is-scrolled", (window.scrollY || 0) > 6);
+  }, { passive: true });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && $("#modal-root")?.children.length) closeModal();
   });

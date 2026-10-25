@@ -197,12 +197,15 @@ await test("apps view, add modal and optimistic card", async () => {
       },
     },
   });
+  const focusCalls = [];
+  window.HTMLElement.prototype.focus = function () { focusCalls.push(this); };
   await wait(100);
   location.hash = "#/apps";
   window.dispatchEvent(new window.Event("hashchange"));
   await wait(80);
   assert.ok(document.querySelector(".app-card"), "app card missing");
   assert.match(document.body.textContent, /com\.demo\.app/);
+  assert.equal(focusCalls.some((el) => el.id === "app-search"), false, "apps search must not steal focus");
 
   document.querySelector("[data-new-app]").click();
   await wait(30);
@@ -265,8 +268,10 @@ await test("keys view and generate modal", async () => {
 
 await test("admin overview, users and referrals", async () => {
   const user = { id: 2, username: "member", role: "user", status: "active", created_at: "2026-01-02T00:00:00.000Z", referral_code: "ARC-2026", app_count: 1, active_keys: 1, revoked_keys: 0 };
+  let users = [user];
   const referral = { id: 1, code: "ARC-2026", description: "Default", account_limit: 1000, registrations_used: 1, remaining: 999, expires_at: null, status: "active", is_default: true, is_expired: false, usable: true, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" };
-  const { document, window, location } = bootUi({
+  let deadhand = { success: true, active: false, updated_at: null, updated_by: null };
+  const { document, window, location, calls } = bootUi({
     routes: {
       "GET /api/public/config": CONFIG,
       "GET /api/auth/me": {
@@ -284,9 +289,18 @@ await test("admin overview, users and referrals", async () => {
         stats: { users: 2, active_users: 2, apps: 1, active_keys: 1, referrals: 1 },
         recent_users: [{ id: 2, username: "member", role: "user", status: "active", created_at: "2026-01-02T00:00:00.000Z", app_count: 1 }],
       },
-      "GET /api/professor/users": { success: true, total: 1, items: [user] },
+      "GET /api/professor/deadhand": () => deadhand,
+      "POST /api/professor/deadhand": ({ body }) => {
+        deadhand = { success: true, active: Boolean(body.active), updated_at: "2026-01-03T00:00:00.000Z", updated_by: "tester" };
+        return deadhand;
+      },
+      "GET /api/professor/users": () => ({ success: true, total: users.length, items: users }),
       "GET /api/professor/referrals": { success: true, total: 1, items: [referral] },
       "GET /api/professor/users/2": { success: true, user, apps: [], keys: [] },
+      "DELETE /api/professor/users/2": () => {
+        users = [];
+        return { success: true, deleted_user_id: 2 };
+      },
     },
   });
   await wait(100);
@@ -295,6 +309,22 @@ await test("admin overview, users and referrals", async () => {
   await wait(100);
   assert.match(document.body.textContent, /Total users/);
   assert.match(document.body.textContent, /Newest users/);
+  assert.match(document.body.textContent, /Deadhand/);
+  assert.match(document.body.textContent, /Kill all native clients/);
+
+  const toggle = document.querySelector("[data-deadhand-toggle]");
+  assert.ok(toggle, "deadhand toggle missing");
+  assert.ok(!toggle.checked);
+  toggle.checked = true;
+  toggle.dispatchEvent(new window.Event("change"));
+  await wait(40);
+  assert.match(document.body.textContent, /Arm deadhand\?/);
+  document.querySelector("[data-confirm-ok]").click();
+  await wait(160);
+  assert.ok(calls.some((call) => call.method === "POST" && call.path === "/api/professor/deadhand" && call.body.active === true), "deadhand POST missing");
+  assert.ok(document.querySelector(".deadhand-card.is-active"), "deadhand card should be armed");
+  assert.match(document.body.textContent, /Native clients are disabled/);
+  assert.match(document.body.textContent, /Armed/);
 
   byText(document, "[data-admin-tab]", "Users").click();
   await wait(80);
@@ -306,6 +336,21 @@ await test("admin overview, users and referrals", async () => {
   assert.match(document.body.textContent, /Create referral/);
   assert.match(document.body.textContent, /1000/);
   assert.ok(byText(document, ".badge", "Default"));
+
+  byText(document, "[data-admin-tab]", "Users").click();
+  await wait(80);
+  document.querySelector('[data-user-detail="2"]').click();
+  await wait(60);
+  assert.ok(document.querySelector("[data-delete-user]"), "delete user button missing");
+  document.querySelector("[data-delete-user]").click();
+  await wait(40);
+  assert.match(document.body.textContent, /Delete user\?/);
+  document.querySelector("[data-confirm-ok]").click();
+  await wait(160);
+  assert.ok(calls.some((call) => call.method === "DELETE" && call.path === "/api/professor/users/2"), "delete user request missing");
+  assert.match(document.body.textContent, /User deleted/);
+  assert.equal(users.length, 0);
+  assert.equal(document.querySelector('[data-user-detail="2"]'), null, "deleted user row should be gone");
 });
 
 console.log(process.exitCode ? "\nSome UI tests failed." : "\nAll UI tests passed.");

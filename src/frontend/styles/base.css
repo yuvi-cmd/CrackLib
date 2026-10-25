@@ -1,7 +1,7 @@
-/* Reset, premium midnight theme tokens, brand and boot screen. */
+/* Reset, premium theme tokens, brand and boot screen. */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --bg: #05060b;
   --bg-2: #080b15;
   --bg-3: #0b0f1c;

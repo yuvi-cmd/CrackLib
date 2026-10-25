@@ -34,10 +34,10 @@
               <div class="card-head"><h3>Security</h3><span class="badge badge-success">Protected</span></div>
               <div class="card-body">
                 <form id="password-form" class="auth-form" novalidate>
-                  <div class="field"><label for="current-password">Current password</label><input class="input" id="current-password" name="current_password" type="password" autocomplete="current-password" required></div>
+                  <div class="field"><label for="current-password">Current password</label><input class="input" id="current-password" name="current_password" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required></div>
                   <div class="form-grid">
-                    <div class="field"><label for="new-password">New password</label><input class="input" id="new-password" name="new_password" type="password" autocomplete="new-password" required><div class="hint">8+ characters with a letter and a number.</div></div>
-                    <div class="field"><label for="confirm-password">Confirm new password</label><input class="input" id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" required></div>
+                    <div class="field"><label for="new-password">New password</label><input class="input" id="new-password" name="new_password" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required><div class="hint">8+ characters with a letter and a number.</div></div>
+                    <div class="field"><label for="confirm-password">Confirm new password</label><input class="input" id="confirm-password" name="confirm_password" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required></div>
                   </div>
                   <div class="form-error" id="password-error"></div>
                   <div class="form-actions"><button class="btn btn-primary" type="submit" id="password-save">${icon("lock", 14)} Update password</button></div>
@@ -72,7 +72,7 @@
         $("#password-form")?.scrollIntoView?.({ behavior: "smooth", block: "center" });
         return;
       }
-      location.hash = `#/${btn.dataset.nav}`;
+      navigate(btn.dataset.nav);
     }));
     const form = $("#password-form", view);
     form.addEventListener("submit", async (event) => {

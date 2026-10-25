@@ -37,6 +37,7 @@
     fingerprint: '<path d="M12 10a2 2 0 0 0-2 2c0 3-1 5-1 5"/><path d="M8 5.5A7 7 0 0 1 19 12c0 3-1 6-2 7"/><path d="M5 8a7 7 0 0 1 3-2.5"/><path d="M12 14c0 3-1 5-1 5"/><path d="M16 12c0 3-.5 6-2 8"/><path d="M5 12a7 7 0 0 1 1-4"/>',
     code: '<path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/>',
     arrowUpRight: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
+    power: '<path d="M12 3v9"/><path d="M6.3 6.6a8 8 0 1 0 11.4 0"/>',
   };
 
   function icon(name, size = 18) {

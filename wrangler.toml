@@ -28,3 +28,5 @@ ALLOW_DEFAULT_PROFESSOR = "true"
 #   PASSWORD_PEPPER   - optional extra password hardening
 #   IP_PEPPER         - optional rate-limit bucket salt
 #   PROFESSOR_SETUP_TOKEN - only needed if ALLOW_DEFAULT_PROFESSOR=false
+#   RESOLVE_CRYPTO_SECRET - optional; overrides the built-in v2 envelope secret.
+#                           Must match the value compiled into the native .so.
