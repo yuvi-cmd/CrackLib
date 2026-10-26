@@ -79,6 +79,9 @@
                   <button class="quick-card" data-action="new-key"><span class="qi">${icon("key", 15)}</span><strong>Generate key</strong><span>Create a new access key.</span></button>
                   <button class="quick-card" data-nav="apps"><span class="qi">${icon("apps", 15)}</span><strong>Browse apps</strong><span>Search and edit mappings.</span></button>
                   <button class="quick-card" data-nav="keys"><span class="qi">${icon("copy", 15)}</span><strong>Copy a key</strong><span>Reveal an existing key.</span></button>
+                  ${state.user?.role === "professor" ? `
+                  <button class="quick-card" data-nav="online"><span class="qi">${icon("activity", 15)}</span><strong>Online Manage</strong><span>Deadhand kill switch and remote logs.</span></button>
+                  <button class="quick-card" data-nav="admin"><span class="qi">${icon("shield", 15)}</span><strong>Admin panel</strong><span>Users, referrals and premium grants.</span></button>` : ""}
                 </div>
               </div>
             </div>

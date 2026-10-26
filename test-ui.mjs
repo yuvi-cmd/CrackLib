@@ -445,12 +445,23 @@ await test("online manage moves deadhand and controls remote logs", async () => 
   const logsToggle = document.querySelector("[data-logs-toggle]");
   assert.ok(logsToggle, "logs toggle missing");
   assert.notEqual(logsToggle.getAttribute("checked"), null, "logs should start enabled");
-  logsToggle.checked = false;
-  logsToggle.dispatchEvent(new window.Event("change"));
+  const logsButton = document.querySelector("[data-logs-action]");
+  assert.ok(logsButton, "logs button missing");
+  assert.match(logsButton.textContent, /Disable logs/);
+  logsButton.click();
   await wait(180);
-  assert.ok(calls.some((call) => call.method === "POST" && call.path === "/api/professor/logs" && call.body.enabled === false), "logs POST missing");
+  assert.ok(calls.some((call) => call.method === "POST" && call.path === "/api/professor/logs" && call.body.enabled === false), "logs disable POST missing");
   assert.ok(document.querySelector(".logs-card"), "logs card missing");
-  assert.match(document.body.textContent, /Disabled/);
+  assert.match(document.body.textContent, /No professor-key logs/);
+  assert.match(document.querySelector("[data-logs-action]").textContent, /Enable logs/);
+
+  const logsToggleAfter = document.querySelector("[data-logs-toggle]");
+  assert.equal(logsToggleAfter.getAttribute("checked"), null, "logs should be disabled after button click");
+  logsToggleAfter.checked = true;
+  logsToggleAfter.dispatchEvent(new window.Event("change"));
+  await wait(180);
+  assert.ok(calls.some((call) => call.method === "POST" && call.path === "/api/professor/logs" && call.body.enabled === true), "logs enable POST missing");
+  assert.match(document.querySelector("[data-logs-action]").textContent, /Disable logs/);
 });
 
 console.log(process.exitCode ? "\nSome UI tests failed." : "\nAll UI tests passed.");

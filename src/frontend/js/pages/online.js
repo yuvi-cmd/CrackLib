@@ -20,7 +20,10 @@
             <h1 class="page-title">Online Manage</h1>
             <p class="page-sub">Live kill switch and client logging for every ArcRoot .so. Restricted to the professor account.</p>
           </div>
-          <div class="page-actions"><span class="live-pill"><i></i>Control channel live</span></div>
+          <div class="page-actions">
+            <button class="btn ${logsEnabled ? "btn-danger" : "btn-primary"}" data-logs-action>${icon("terminal", 15)} ${logsEnabled ? "Disable logs" : "Enable logs"}</button>
+            <span class="live-pill"><i></i>Control channel live</span>
+          </div>
         </div>
         <div class="status-strip">
           <div class="status-item"><span class="status-pulse" style="background:${deadhandActive ? "var(--danger)" : "var(--success)"};box-shadow:0 0 12px ${deadhandActive ? "rgba(225, 29, 72, 0.9)" : "rgba(52, 211, 153, 0.9)"}"></span><div><strong>Deadhand ${deadhandActive ? "armed" : "ready"}</strong>${deadhandActive ? "Native clients are blocked" : "Native clients can resolve"}</div></div>
@@ -67,6 +70,10 @@
                   </div>
                   <label class="switch" title="Toggle remote logs"><input type="checkbox" role="switch" data-logs-toggle ${logsEnabled ? "checked" : ""} aria-label="Toggle remote logs"></label>
                 </div>
+                <div class="row between" style="margin-top:14px">
+                  <button class="btn btn-sm ${logsEnabled ? "btn-danger" : "btn-primary"}" data-logs-action>${icon("terminal", 14)} ${logsEnabled ? "Disable logs" : "Enable logs"}</button>
+                  <span class="muted tiny">${logsEnabled ? "Clients are writing Download/logs.txt" : "No client logs are being written"}</span>
+                </div>
                 <div class="detail-list" style="margin-top:14px">
                   <div class="detail-row"><span class="k">State</span><span class="v">${logsEnabled ? "Enabled — professor-key clients logging" : "Disabled — no professor-key logs"}</span></div>
                   <div class="detail-row"><span class="k">Last change</span><span class="v">${logs?.updated_at ? esc(relativeTime(logs.updated_at)) : "Never"}</span></div>
@@ -109,17 +116,23 @@
       }
     });
     const logsToggle = $("[data-logs-toggle]", view);
-    logsToggle?.addEventListener("change", async () => {
-      const next = logsToggle.checked;
-      logsToggle.disabled = true;
+    const logsButtons = $$("[data-logs-action]", view);
+    const applyLogs = async (next) => {
+      if (logsToggle) logsToggle.disabled = true;
+      logsButtons.forEach((btn) => { btn.disabled = true; });
       try {
         await api("/api/professor/logs", { method: "POST", body: JSON.stringify({ enabled: next }) });
         toast(next ? "Remote logging enabled. Clients will write Download/logs.txt." : "Remote logging disabled. Clients will stop writing logs.", next ? "success" : "info");
         renderOnline(view);
       } catch (err) {
-        logsToggle.checked = !next;
-        logsToggle.disabled = false;
+        if (logsToggle) {
+          logsToggle.checked = !next;
+          logsToggle.disabled = false;
+        }
+        logsButtons.forEach((btn) => { btn.disabled = false; });
         toast(err.message, "error");
       }
-    });
+    };
+    logsToggle?.addEventListener("change", () => applyLogs(logsToggle.checked));
+    logsButtons.forEach((btn) => btn.addEventListener("click", () => applyLogs(!logsEnabled)));
   }
