@@ -135,7 +135,7 @@ await test("dashboard shell renders top navigation, stats and admin banner logic
   assert.match(document.body.textContent, /Hey, tester/);
   assert.match(document.body.textContent, /Demo/);
   const navRoutes = Array.from(document.querySelectorAll(".nav-link[data-nav]")).map((el) => el.dataset.nav);
-  assert.deepEqual(navRoutes, ["dashboard", "apps", "keys", "premium", "profile", "admin"]);
+  assert.deepEqual(navRoutes, ["dashboard", "apps", "keys", "premium", "profile", "online", "admin"]);
   assert.ok(document.querySelector('.nav-link[data-nav="dashboard"]').classList.contains("active"), "dashboard nav should be active");
   assert.ok(document.querySelector(".user-chip"), "user chip missing");
 });
@@ -324,7 +324,6 @@ await test("admin overview, users and referrals", async () => {
   const user = { id: 2, username: "member", role: "user", status: "active", created_at: "2026-01-02T00:00:00.000Z", referral_code: "ARC-2026", app_count: 1, active_keys: 1, revoked_keys: 0, premium: false, premium_until: null };
   let users = [user];
   const referral = { id: 1, code: "ARC-2026", description: "Default", account_limit: 1000, registrations_used: 1, remaining: 999, expires_at: null, status: "active", is_default: true, is_expired: false, usable: true, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" };
-  let deadhand = { success: true, active: false, updated_at: null, updated_by: null };
   const { document, window, location, calls } = bootUi({
     routes: {
       "GET /api/public/config": CONFIG,
@@ -342,11 +341,6 @@ await test("admin overview, users and referrals", async () => {
         success: true,
         stats: { users: 2, active_users: 2, apps: 1, active_keys: 1, referrals: 1 },
         recent_users: [{ id: 2, username: "member", role: "user", status: "active", created_at: "2026-01-02T00:00:00.000Z", app_count: 1 }],
-      },
-      "GET /api/professor/deadhand": () => deadhand,
-      "POST /api/professor/deadhand": ({ body }) => {
-        deadhand = { success: true, active: Boolean(body.active), updated_at: "2026-01-03T00:00:00.000Z", updated_by: "tester" };
-        return deadhand;
       },
       "GET /api/professor/users": () => ({ success: true, total: users.length, items: users }),
       "GET /api/professor/referrals": { success: true, total: 1, items: [referral] },
@@ -367,22 +361,8 @@ await test("admin overview, users and referrals", async () => {
   await wait(100);
   assert.match(document.body.textContent, /Total users/);
   assert.match(document.body.textContent, /Newest users/);
-  assert.match(document.body.textContent, /Deadhand/);
-  assert.match(document.body.textContent, /Kill all native clients/);
-
-  const toggle = document.querySelector("[data-deadhand-toggle]");
-  assert.ok(toggle, "deadhand toggle missing");
-  assert.ok(!toggle.checked);
-  toggle.checked = true;
-  toggle.dispatchEvent(new window.Event("change"));
-  await wait(40);
-  assert.match(document.body.textContent, /Arm deadhand\?/);
-  document.querySelector("[data-confirm-ok]").click();
-  await wait(160);
-  assert.ok(calls.some((call) => call.method === "POST" && call.path === "/api/professor/deadhand" && call.body.active === true), "deadhand POST missing");
-  assert.ok(document.querySelector(".deadhand-card.is-active"), "deadhand card should be armed");
-  assert.match(document.body.textContent, /Native clients are disabled/);
-  assert.match(document.body.textContent, /Armed/);
+  assert.equal(document.querySelector("[data-deadhand-toggle]"), null, "deadhand should live in Online Manage");
+  assert.ok(document.querySelector("[data-online-manage]"), "Online Manage shortcut missing");
 
   byText(document, "[data-admin-tab]", "Users").click();
   await wait(80);
@@ -417,6 +397,60 @@ await test("admin overview, users and referrals", async () => {
   assert.match(document.body.textContent, /User deleted/);
   assert.equal(users.length, 0);
   assert.equal(document.querySelector('[data-user-detail="2"]'), null, "deleted user row should be gone");
+});
+
+await test("online manage moves deadhand and controls remote logs", async () => {
+  let deadhand = { success: true, active: false, updated_at: null, updated_by: null };
+  let logs = { success: true, enabled: true, updated_at: null, updated_by: null };
+  const { document, window, calls } = bootUi({
+    hash: "#/online",
+    routes: {
+      "GET /api/public/config": CONFIG,
+      "GET /api/auth/me": {
+        user: { id: 1, username: "tester", role: "professor", status: "active", created_at: "2026-01-01T00:00:00.000Z" },
+        csrf_token: "csrf-test",
+        max_active_keys: 2,
+      },
+      "GET /api/professor/deadhand": () => deadhand,
+      "POST /api/professor/deadhand": ({ body }) => {
+        deadhand = { success: true, active: Boolean(body.active), updated_at: "2026-01-03T00:00:00.000Z", updated_by: "tester" };
+        return deadhand;
+      },
+      "GET /api/professor/logs": () => logs,
+      "POST /api/professor/logs": ({ body }) => {
+        logs = { success: true, enabled: Boolean(body.enabled), updated_at: "2026-01-03T00:00:00.000Z", updated_by: "tester" };
+        return logs;
+      },
+    },
+  });
+  await wait(120);
+  assert.match(document.body.textContent, /Online Manage/);
+  assert.match(document.body.textContent, /Deadhand/);
+  assert.match(document.body.textContent, /Remote logs/);
+  assert.match(document.body.textContent, /Professor only/);
+
+  const deadhandToggle = document.querySelector("[data-deadhand-toggle]");
+  assert.ok(deadhandToggle, "deadhand toggle missing");
+  assert.ok(!deadhandToggle.checked);
+  deadhandToggle.checked = true;
+  deadhandToggle.dispatchEvent(new window.Event("change"));
+  await wait(40);
+  assert.match(document.body.textContent, /Arm deadhand\?/);
+  document.querySelector("[data-confirm-ok]").click();
+  await wait(180);
+  assert.ok(calls.some((call) => call.method === "POST" && call.path === "/api/professor/deadhand" && call.body.active === true), "deadhand POST missing");
+  assert.ok(document.querySelector(".deadhand-card.is-active"), "deadhand card should be armed");
+  assert.match(document.body.textContent, /Native clients are disabled/);
+
+  const logsToggle = document.querySelector("[data-logs-toggle]");
+  assert.ok(logsToggle, "logs toggle missing");
+  assert.notEqual(logsToggle.getAttribute("checked"), null, "logs should start enabled");
+  logsToggle.checked = false;
+  logsToggle.dispatchEvent(new window.Event("change"));
+  await wait(180);
+  assert.ok(calls.some((call) => call.method === "POST" && call.path === "/api/professor/logs" && call.body.enabled === false), "logs POST missing");
+  assert.ok(document.querySelector(".logs-card"), "logs card missing");
+  assert.match(document.body.textContent, /Disabled/);
 });
 
 console.log(process.exitCode ? "\nSome UI tests failed." : "\nAll UI tests passed.");

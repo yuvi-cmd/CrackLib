@@ -386,13 +386,14 @@ await test("encrypted resolve rejects a wrong secret", async () => {
   assert.equal(res.data.error, "INVALID_ENVELOPE");
 });
 
-await test("encrypted control reports released deadhand", async () => {
+await test("encrypted control reports released deadhand and member logs off", async () => {
   const request = await sealRequest("control", { key: keyValue });
   const res = await call("/api/v1/control", { method: "POST", body: request });
   assert.equal(res.status, 200);
   const inner = await openResponse("control", request.id, res.data);
   assert.equal(inner.success, true);
   assert.equal(inner.deadhand, false);
+  assert.equal(inner.logs_enabled, false);
 });
 
 await test("professor can list users", async () => {
@@ -559,6 +560,64 @@ await test("deadhand toggle blocks resolve and control", async () => {
   assert.equal(controlReleasedInner.deadhand, false);
 });
 
+await test("professor controls remote logs for professor keys only", async () => {
+  const initial = await call("/api/professor/logs", { jar: admin });
+  assert.equal(initial.status, 200);
+  assert.equal(initial.data.enabled, true);
+
+  const forbiddenRead = await call("/api/professor/logs", { jar: user });
+  assert.equal(forbiddenRead.status, 403);
+  const forbiddenWrite = await call("/api/professor/logs", {
+    method: "POST",
+    jar: user,
+    csrf: user.get("arc_csrf"),
+    body: { enabled: false },
+  });
+  assert.equal(forbiddenWrite.status, 403);
+
+  const created = await call("/api/keys", { method: "POST", jar: admin, csrf: admin.get("arc_csrf") });
+  assert.equal(created.status, 201);
+  const professorKey = created.data.key.key;
+
+  const memberControlRequest = await sealRequest("control", { key: keyValue });
+  const memberControl = await call("/api/v1/control", { method: "POST", body: memberControlRequest });
+  const memberInner = await openResponse("control", memberControlRequest.id, memberControl.data);
+  assert.equal(memberInner.logs_enabled, false);
+
+  const professorControlRequest = await sealRequest("control", { key: professorKey });
+  const professorControl = await call("/api/v1/control", { method: "POST", body: professorControlRequest });
+  const professorInner = await openResponse("control", professorControlRequest.id, professorControl.data);
+  assert.equal(professorInner.logs_enabled, true);
+
+  const disabled = await call("/api/professor/logs", {
+    method: "POST",
+    jar: admin,
+    csrf: admin.get("arc_csrf"),
+    body: { enabled: false },
+  });
+  assert.equal(disabled.status, 200);
+  assert.equal(disabled.data.enabled, false);
+
+  const disabledControlRequest = await sealRequest("control", { key: professorKey });
+  const disabledControl = await call("/api/v1/control", { method: "POST", body: disabledControlRequest });
+  const disabledInner = await openResponse("control", disabledControlRequest.id, disabledControl.data);
+  assert.equal(disabledInner.logs_enabled, false);
+
+  const enabled = await call("/api/professor/logs", {
+    method: "POST",
+    jar: admin,
+    csrf: admin.get("arc_csrf"),
+    body: { enabled: true },
+  });
+  assert.equal(enabled.status, 200);
+  assert.equal(enabled.data.enabled, true);
+
+  const restoredRequest = await sealRequest("control", { key: professorKey });
+  const restored = await call("/api/v1/control", { method: "POST", body: restoredRequest });
+  const restoredInner = await openResponse("control", restoredRequest.id, restored.data);
+  assert.equal(restoredInner.logs_enabled, true);
+});
+
 await test("professor can revoke premium", async () => {
   const res = await call(`/api/professor/users/${userId}/premium`, {
     method: "DELETE",
@@ -683,11 +742,13 @@ await test("static premium light UI is served", async () => {
   assert.match(css.data.raw ?? "", /--bg: #f6f7fb/);
   assert.match(css.data.raw ?? "", /color-scheme: light/);
   assert.match(css.data.raw ?? "", /\.deadhand-card/);
+  assert.match(css.data.raw ?? "", /\.logs-card/);
   assert.match(css.data.raw ?? "", /\.premium-hero/);
   assert.match(css.data.raw ?? "", /\.premium-plan/);
   const js = await call("/assets/app.js");
   assert.equal(js.status, 200);
   assert.match(js.data.raw ?? "", /renderDashboard/);
+  assert.match(js.data.raw ?? "", /renderOnline/);
   assert.match(js.data.raw ?? "", /renderPremium/);
   assert.match(js.data.raw ?? "", /openPremiumContact/);
   assert.match(js.data.raw ?? "", /const \$\$ =/);

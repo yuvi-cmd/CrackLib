@@ -219,6 +219,31 @@ async function professorSetDeadhand({ request, env, session }) {
   return json({ success: true, active: body.active });
 }
 
+async function professorLogs({ env, session }) {
+  requireProfessor(session);
+  return json({ success: true, ...(await logsState(env)) });
+}
+
+async function professorSetLogs({ request, env, session }) {
+  requireProfessor(session);
+  requireCsrf(request, session);
+  assertSameOrigin(request, env);
+  const body = await readPayload(request, 4 * 1024);
+  if (typeof body.enabled !== "boolean") {
+    fail(400, "VALIDATION_ERROR", "enabled must be true or false.");
+  }
+  await writeSetting(env, LOGS_SETTING, body.enabled ? "on" : "off", session.user.id);
+  await writeAudit(
+    env,
+    session.user.id,
+    body.enabled ? "logs.enable" : "logs.disable",
+    "setting",
+    LOGS_SETTING,
+    { enabled: body.enabled },
+  );
+  return json({ success: true, enabled: body.enabled });
+}
+
 async function referralsList({ env, session, url }) {
   requireProfessor(session);
   const { page, limit, offset } = parsePagination(url, { defaultLimit: 20, maxLimit: 100 });

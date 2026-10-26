@@ -1,6 +1,8 @@
-// Persistent key/value settings and the professor deadhand switch.
+// Persistent key/value settings and the professor online controls.
 
 const DEADHAND_SETTING = "deadhand";
+const LOGS_SETTING = "logs_enabled";
+const LOGS_DEFAULT_ENABLED = true;
 
 async function readSetting(env, key) {
   const row = await env.DB.prepare(
@@ -42,4 +44,24 @@ async function isDeadhandActive(env) {
     .bind(DEADHAND_SETTING)
     .first();
   return Boolean(row && row.value === "on");
+}
+
+async function logsState(env) {
+  const row = await readSetting(env, LOGS_SETTING);
+  return {
+    enabled: row ? row.value === "on" : LOGS_DEFAULT_ENABLED,
+    updated_at: row ? row.updated_at : null,
+    updated_by: row ? row.updated_by_username || null : null,
+  };
+}
+
+async function controlState(env) {
+  const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN (?, ?)")
+    .bind(DEADHAND_SETTING, LOGS_SETTING)
+    .all();
+  const values = new Map((rows.results || []).map((row) => [row.key, row.value]));
+  return {
+    deadhand: values.get(DEADHAND_SETTING) === "on",
+    logs_enabled: values.has(LOGS_SETTING) ? values.get(LOGS_SETTING) === "on" : LOGS_DEFAULT_ENABLED,
+  };
 }

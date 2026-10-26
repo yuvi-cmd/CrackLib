@@ -31,13 +31,8 @@
   }
 
   async function renderAdminOverview(panel) {
-    const [data, deadhand] = await Promise.all([
-      api("/api/professor/overview"),
-      api("/api/professor/deadhand").catch(() => null),
-    ]);
+    const data = await api("/api/professor/overview");
     state.admin.overview = data;
-    state.admin.deadhand = deadhand;
-    const deadhandActive = Boolean(deadhand?.active);
     const s = data.stats;
     panel.innerHTML = `
       <div class="stats-grid">
@@ -62,24 +57,8 @@
           <div class="card"><div class="card-head"><h3>Admin actions</h3></div><div class="card-body"><div class="quick-grid">
             <button class="quick-card" data-admin-tab="users"><span class="qi">${icon("users", 15)}</span><strong>Manage users</strong><span>Suspend, delete or revoke keys.</span></button>
             <button class="quick-card" data-admin-tab="referrals"><span class="qi">${icon("ticket", 15)}</span><strong>Referrals</strong><span>Create and control invite codes.</span></button>
+            <button class="quick-card" data-online-manage><span class="qi">${icon("activity", 15)}</span><strong>Online Manage</strong><span>Deadhand kill switch and client logs.</span></button>
           </div></div></div>
-          <div class="card deadhand-card ${deadhandActive ? "is-active" : ""}">
-            <div class="card-head"><h3>${icon("power", 15)} Deadhand</h3><span class="badge ${deadhandActive ? "badge-danger" : "badge-success"}">${deadhandActive ? "Armed" : "Ready"}</span></div>
-            <div class="card-body">
-              <div class="deadhand-row">
-                <div class="deadhand-copy">
-                  <strong>${deadhandActive ? "Native clients are disabled" : "Kill all native clients"}</strong>
-                  <p>Arm this switch to make every ArcRoot .so inert within seconds and stop resolve from handing out libraries.</p>
-                </div>
-                <label class="switch" title="Toggle deadhand"><input type="checkbox" role="switch" data-deadhand-toggle ${deadhandActive ? "checked" : ""} aria-label="Toggle deadhand"></label>
-              </div>
-              <div class="detail-list" style="margin-top:14px">
-                <div class="detail-row"><span class="k">State</span><span class="v">${deadhandActive ? "Armed — all clients blocked" : "Released — clients can resolve"}</span></div>
-                <div class="detail-row"><span class="k">Last change</span><span class="v">${deadhand?.updated_at ? esc(relativeTime(deadhand.updated_at)) : "Never"}</span></div>
-                ${deadhand?.updated_by ? `<div class="detail-row"><span class="k">Changed by</span><span class="v">${esc(deadhand.updated_by)}</span></div>` : ""}
-              </div>
-            </div>
-          </div>
           <div class="card"><div class="card-head"><h3>Platform health</h3></div><div class="card-body"><div class="detail-list">
             <div class="detail-row"><span class="k">Default referral</span><span class="v">${state.config?.default_referral_code ? esc(state.config.default_referral_code) : "Not set"}</span></div>
             <div class="detail-row"><span class="k">Active users</span><span class="v">${s.active_users} / ${s.users}</span></div>
@@ -92,32 +71,7 @@
       state.admin.tab = btn.dataset.adminTab;
       renderAdmin($("#view"));
     }));
-    const deadhandToggle = $("[data-deadhand-toggle]", panel);
-    deadhandToggle?.addEventListener("change", async () => {
-      const next = deadhandToggle.checked;
-      if (next) {
-        const ok = await confirmDialog({
-          title: "Arm deadhand?",
-          message: "Every ArcRoot .so client will stop working within about five seconds, and new resolve requests will be blocked until you release the switch.",
-          confirmText: "Arm deadhand",
-          iconName: "power",
-        });
-        if (!ok) {
-          deadhandToggle.checked = false;
-          return;
-        }
-      }
-      deadhandToggle.disabled = true;
-      try {
-        await api("/api/professor/deadhand", { method: "POST", body: JSON.stringify({ active: next }) });
-        toast(next ? "Deadhand armed. Native clients are being disabled." : "Deadhand released. Native clients can resume.", next ? "error" : "success");
-        renderAdmin($("#view"));
-      } catch (err) {
-        deadhandToggle.checked = !next;
-        deadhandToggle.disabled = false;
-        toast(err.message, "error");
-      }
-    });
+    $("[data-online-manage]", panel)?.addEventListener("click", () => navigate("online"));
   }
 
   async function renderAdminUsers(panel) {

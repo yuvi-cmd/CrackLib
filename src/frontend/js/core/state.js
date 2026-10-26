@@ -8,7 +8,8 @@
     authRedirect: null,
     apps: [],
     keys: [],
-    admin: { overview: null, deadhand: null, users: [], referrals: [], tab: "overview" },
+    online: { deadhand: null, logs: null },
+    admin: { overview: null, users: [], referrals: [], tab: "overview" },
     activeModalClose: null,
     adminWarningDismissed: false,
   };

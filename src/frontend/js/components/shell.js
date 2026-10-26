@@ -12,7 +12,10 @@
       ["premium", "Premium", "crown"],
       ["profile", "Profile", "user"],
     ];
-    if (state.user?.role === "professor") items.push(["admin", "Admin", "shield"]);
+    if (state.user?.role === "professor") {
+      items.push(["online", "Online Manage", "activity"]);
+      items.push(["admin", "Admin", "shield"]);
+    }
     return items;
   }
 
@@ -86,6 +89,7 @@
       keys: "Keys",
       premium: "Premium",
       profile: "Profile",
+      online: "Online Manage",
       admin: "Admin",
     };
     const title = titles[route] || titles.dashboard;
@@ -104,6 +108,7 @@
     keys: { title: "Keys", render: renderKeys },
     premium: { title: "Premium", render: renderPremium },
     profile: { title: "Profile", render: renderProfile },
+    online: { title: "Online Manage", render: renderOnline, admin: true },
     admin: { title: "Admin", render: renderAdmin, admin: true },
   };
 

@@ -182,7 +182,7 @@ async function controlByRequest({ request, env }) {
   const keyHash = await hashApiKey(env, candidateKey);
   await rateLimit(env, `control:key:${keyHash.slice(0, 32)}`, 180, 60);
   const keyRow = await env.DB.prepare(
-    `SELECT k.id AS key_id, k.status AS key_status, k.user_id, u.status AS user_status
+    `SELECT k.id AS key_id, k.status AS key_status, k.user_id, u.status AS user_status, u.role AS user_role
        FROM user_keys k JOIN users u ON u.id = k.user_id
       WHERE k.key_hash = ? LIMIT 1`,
   )
@@ -190,6 +190,7 @@ async function controlByRequest({ request, env }) {
     .first();
 
   let deadhand = true;
+  let logsEnabled = false;
   let reason = "KEY_INVALID";
   if (keyRow && keyRow.key_status === "active") {
     if (keyRow.user_status !== "active") {
@@ -202,7 +203,9 @@ async function controlByRequest({ request, env }) {
       )
         .bind(now, keyRow.key_id, staleThreshold)
         .run();
-      deadhand = await isDeadhandActive(env);
+      const control = await controlState(env);
+      deadhand = control.deadhand;
+      logsEnabled = control.logs_enabled && keyRow.user_role === "professor";
       reason = deadhand ? "DEADHAND" : null;
     }
   }
@@ -210,6 +213,7 @@ async function controlByRequest({ request, env }) {
   return json(await sealEnvelope(env, "control", "res", envelope.id, {
     success: true,
     deadhand,
+    logs_enabled: logsEnabled,
     reason,
     server_time: new Date().toISOString(),
   }));

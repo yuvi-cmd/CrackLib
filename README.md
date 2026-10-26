@@ -16,7 +16,7 @@ A single-file Cloudflare Worker website with a hand-written premium light UI, a 
   - `index.html` — app shell.
   - `js/core/` — DOM, icons, state, formatting, API client, UI primitives and bootstrap.
   - `js/components/` — shell/navigation and badges.
-  - `js/pages/` — `auth`, `dashboard`, `apps`, `keys`, `premium`, `profile` and `admin`.
+  - `js/pages/` — `auth`, `dashboard`, `apps`, `keys`, `premium`, `profile`, `admin` and `online`.
   - `styles/` — `base`, `auth`, `layout`, `components`, `pages`, `responsive` and `theme-light`.
   - All pages live in a sticky top navbar with a mobile scroll row; there is no sidebar.
 - `build.mjs` — concatenates the source in the right order, embeds the frontend and writes `worker.js`.
@@ -116,9 +116,9 @@ The current native client uses AES-256-GCM envelopes for both resolve and the de
 | Method | Path | Scope | Notes |
 | --- | --- | --- | --- |
 | `POST` | `/api/v1/resolve` | `resolve` | Encrypted resolve. Returns the same fields inside the sealed envelope. |
-| `POST` | `/api/v1/control` | `control` | Encrypted status poll: `{ success, deadhand, reason, server_time }`. |
+| `POST` | `/api/v1/control` | `control` | Encrypted status poll: `{ success, deadhand, logs_enabled, reason, server_time }`. |
 
-The native client polls `/api/v1/control` every five seconds (fifteen on failure). When deadhand is armed it bypasses its hooks, clears the resolved URL and refuses to resolve; when released it resolves again immediately. Set or rotate the shared value with `wrangler secret put RESOLVE_CRYPTO_SECRET` and rebuild the `.so` with the same value.
+The native client polls `/api/v1/control` every five seconds (fifteen on failure). When deadhand is armed it bypasses its hooks, clears the resolved URL and refuses to resolve; when released it resolves again immediately. `logs_enabled` is true only for active keys owned by a professor account, and controls whether that client writes `Download/logs.txt`. Set or rotate the shared value with `wrangler secret put RESOLVE_CRYPTO_SECRET` and rebuild the `.so` with the same value.
 
 ## App validation
 
@@ -126,9 +126,14 @@ The native client polls `/api/v1/control` every five seconds (fifteen on failure
 - Library: a filename ending in `.so`; `.so` is added automatically.
 - URL: HTTPS by default; HTTP and private/LAN hosts are allowed because the native client may use them. Set `ALLOW_HTTP_URLS=false` / `ALLOW_PRIVATE_URLS=false` to lock this down.
 
-## Deadhand
+## Online Manage
 
-Professors can arm a global kill switch from **Admin → Deadhand**. While armed, every native client stops working within about five seconds and all resolve requests (plaintext and encrypted) are blocked. The switch is stored in the `settings` table and is audited as `deadhand.enable` / `deadhand.disable`. Release it from the same card to let clients resolve again.
+**Online Manage** is a professor-only page in the top navigation. It holds both remote controls:
+
+- **Deadhand** — arm the global kill switch. While armed, every native client stops working within about five seconds and all resolve requests (plaintext and encrypted) are blocked. The state is stored in the `settings` table and audited as `deadhand.enable` / `deadhand.disable`.
+- **Remote logs** — enable or disable client logging. The state is stored as the `logs_enabled` setting, audited as `logs.enable` / `logs.disable`, and sent in the encrypted control response. When enabled, clients using a key owned by a professor account write runtime logs to `Download/logs.txt` on the device. Member-owned keys never log. Logs are enabled by default; disable them when they are not needed.
+
+Both endpoints are guarded by `requireProfessor`, the session cookie, CSRF token and same-origin checks. Member accounts receive `403 FORBIDDEN`. The API routes are `GET/POST /api/professor/deadhand` and `GET/POST /api/professor/logs`.
 
 ## Security notes
 

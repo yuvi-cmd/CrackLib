@@ -23,6 +23,8 @@ const ROUTES = [
   ["GET", /^\/api\/professor\/overview$/, "professor", professorOverview],
   ["GET", /^\/api\/professor\/deadhand$/, "professor", professorDeadhand],
   ["POST", /^\/api\/professor\/deadhand$/, "professor", professorSetDeadhand],
+  ["GET", /^\/api\/professor\/logs$/, "professor", professorLogs],
+  ["POST", /^\/api\/professor\/logs$/, "professor", professorSetLogs],
   ["GET", /^\/api\/professor\/users$/, "professor", professorUsers],
   ["GET", /^\/api\/professor\/users\/(\d+)$/, "professor", professorUserDetail],
   ["GET", /^\/api\/professor\/users\/(\d+)\/audit$/, "professor", professorUserAudit],

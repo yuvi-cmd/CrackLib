@@ -30,6 +30,8 @@
     "user.delete": "User deleted",
     "deadhand.enable": "Deadhand armed",
     "deadhand.disable": "Deadhand released",
+    "logs.enable": "Remote logs enabled",
+    "logs.disable": "Remote logs disabled",
     "referral.create": "Referral created",
     "referral.update": "Referral updated",
     "referral.enable": "Referral enabled",
