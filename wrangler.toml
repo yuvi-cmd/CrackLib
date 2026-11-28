@@ -8,7 +8,7 @@ enabled = true
 [[d1_databases]]
 binding = "DB"
 database_name = "crack"
-database_id = "73b1cbfa-de78-4cef-bade-f1a781786581"
+database_id = "cc7dd8f2-8b21-4649-b4e4-175912e4313b"
 
 [triggers]
 crons = ["17 3 * * *"]
